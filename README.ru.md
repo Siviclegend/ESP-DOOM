@@ -80,8 +80,21 @@
 ---
 
 ## 🚀 Сборка и прошивка (PlatformIO)
-1. Поместите ваш файл `doom1.wad` (Shareware WAD от id Software) в папку `data/`.
-2. Установите зависимости через PlatformIO (библиотеки `ESP-DOOM` и `GFX Library for Arduino`) и скопируйте пропатченный `patches/DoomGlue.cpp` в `.pio/libdeps/esp32-s3-devkitc-1/ESP-DOOM/src/`.
+
+### Вариант А: Windows (через VS Code + PlatformIO)
+1. Установите **[Visual Studio Code](https://visualstudio.com)** и внутри него (вкладка Extensions / Расширения) установите плагин **PlatformIO IDE**.
+2. *(Если плата не появляется в «Диспетчере устройств» как COM-порт)* Установите драйвер **CH340** или **CP2102** (либо подключайте кабель в разъём **USB** на плате ESP32-S3-DevKitC-1).
+3. Скачайте этот репозиторий (кнопка `Code -> Download ZIP`), распакуйте и откройте папку проекта в VS Code (`File -> Open Folder...`).
+4. Положите ваш файл `doom1.wad` в папку `data/`.
+5. Нажмите иконку **Build** (галочка `✓` на синей нижней панели VS Code), чтобы PlatformIO автоматически скачал библиотеки `ESP-DOOM` и `GFX Library for Arduino`.
+6. Скопируйте файл `patches/DoomGlue.cpp` в папку `.pio/libdeps/esp32-s3-devkitc-1/ESP-DOOM/src/` с заменой.
+7. **Разомкните перемычку аккумулятора**, подключите плату по USB и прошейте в два клика:
+   * Нажмите стрелку **Upload** (`→` на нижней панели VS Code) — зашьётся сама прошивка.
+   * Откройте слева иконку муравья (**PlatformIO**) → **Project Tasks → esp32-s3-devkitc-1 → Platform → Upload Filesystem Image** — зальётся `doom1.wad` в память `LittleFS`.
+
+### Вариант Б: Linux / macOS (через терминал)
+1. Поместите ваш файл `doom1.wad` в папку `data/`.
+2. Выполните `pio pkg install` и скопируйте `patches/DoomGlue.cpp` в `.pio/libdeps/esp32-s3-devkitc-1/ESP-DOOM/src/`.
 3. Прошейте прошивку и файловую систему:
    ```bash
    pio run -t upload
