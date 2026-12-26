@@ -15,6 +15,25 @@
 class Display : public IDoomDisplay
 {
     uint8_t _scrMode = 0;
+    uint16_t* _fb2 = nullptr;
+    volatile const uint16_t* _pendingBuf = nullptr;
+    TaskHandle_t _dispTask = nullptr;
+
+    static void displayWorkerTask(void* arg) {
+        Display* self = (Display*)arg;
+        while (true) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            const uint16_t* buf = (const uint16_t*)self->_pendingBuf;
+            if (buf && self->_gfx) {
+                if (self->_scrMode == 0) {
+                    self->_gfx->draw16bitRGBBitmap(0, 0, buf, DOOM_PANEL_W, DOOM_PANEL_H);
+                } else {
+                    self->presentBuffer(buf);
+                }
+            }
+            self->_pendingBuf = nullptr;
+        }
+    }
 
     void presentBuffer(const uint16_t* buf) {
         if (!_gfx || !buf) return;
@@ -70,18 +89,24 @@ public:
             _gfx = new Arduino_ILI9341(_bus, DOOM_PIN_LCD_RST, 1, false);
         }
 
-        if (!_gfx->begin(40000000))
+        if (!_gfx->begin(60000000))
             return false;
 
         _gfx->invertDisplay(_scrMode == 2);
         applyDisplaySettings();
         _gfx->fillScreen(0x0000);
 
-        _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-        if (!_fb)
-            _fb = (uint16_t *)malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+        size_t fbBytes = DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t);
+        _fb = (uint16_t *)heap_caps_malloc(fbBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!_fb) _fb = (uint16_t *)malloc(fbBytes);
+        _fb2 = (uint16_t *)heap_caps_malloc(fbBytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (!_fb2) _fb2 = (uint16_t *)malloc(fbBytes);
 
-        memset(_fb, 0, DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+        if (_fb) memset(_fb, 0, fbBytes);
+        if (_fb2) memset(_fb2, 0, fbBytes);
+        if (_fb && _fb2 && !_dispTask) {
+            xTaskCreatePinnedToCore(displayWorkerTask, "disp_dma", 3072, this, 2, &_dispTask, 0);
+        }
         return _fb != nullptr;
     }
 
@@ -127,7 +152,14 @@ public:
 
         drawFpsToBuffer(fps);
         drawBatToBuffer(batPct);
-        delayMicroseconds(15); presentBuffer(_fb);
+        if (_dispTask && _fb2) {
+            while (_pendingBuf != nullptr) { taskYIELD(); }
+            _pendingBuf = _fb;
+            uint16_t* tmp = _fb; _fb = _fb2; _fb2 = tmp;
+            xTaskNotifyGive(_dispTask);
+        } else {
+            if (_scrMode == 0) _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); else presentBuffer(_fb);
+        }
     }
 
     void runFpsBenchmark(bool returnToMenu = false)

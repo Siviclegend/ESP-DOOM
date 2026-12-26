@@ -96,10 +96,13 @@ void setup() {
     if (!LittleFS.begin(true)) { while (true) delay(1000); }
     LittleFS.mkdir("/savegame");
 
-    static SPIClass sdSPI(HSPI);
-    sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-    bool sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
-    if (sdOk) SD.mkdir("/savegame");
+    bool sdOk = false;
+    if (MiniGames::sdEnabledRef()) {
+        static SPIClass sdSPI(HSPI);
+        sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
+        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000);
+        if (sdOk) SD.mkdir("/savegame");
+    }
 
     DG_Display = &display;
     DG_Input = &input;

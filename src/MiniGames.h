@@ -200,7 +200,7 @@ public:
 
             if (choice == 0) {
                 if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
-                setCpuFrequencyMhz(240);
+                setCpuFrequencyMhz(perfModeRef() == 2 ? 80 : 240);
                 disp.getCanvas()->fillScreen(0x0000);
                 return;
             } else if (choice == 1) playRacer(disp);
@@ -250,6 +250,32 @@ public:
         return names[themeIndexRef() % 5];
     }
 
+    static uint8_t& perfModeRef() {
+        static bool init = false;
+        static uint8_t val = 0; // 0: TURBO 240M, 1: ECO 80/240, 2: ULTRA ECO 80M
+        if (!init) {
+            Preferences p;
+            p.begin("sys_cfg", true);
+            val = p.getUChar("perf_m", 0) % 3;
+            p.end();
+            init = true;
+        }
+        return val;
+    }
+
+    static bool& sdEnabledRef() {
+        static bool init = false;
+        static bool val = false; // false = SD отключена, true = SD включена
+        if (!init) {
+            Preferences p;
+            p.begin("sys_cfg", true);
+            val = p.getBool("sd_en", false);
+            p.end();
+            init = true;
+        }
+        return val;
+    }
+
     static void showSettingsMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
         Preferences p;
@@ -260,9 +286,10 @@ public:
         p.end();
 
         const char* scrNames[4] = {"160x128", "128x128", "240x240", "320x240"};
+        const char* perfNames[3] = {"TURBO 240M", "ECO 80/240", "ULTRA ECO"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 7;
+        const int SET_COUNT = 9;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -280,14 +307,16 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[7][26];
-                snprintf(rows[0], 26, "THEME    : %s", getThemeName());
-                snprintf(rows[1], 26, "DISPLAY  : %s", scrNames[scrId]);
-                snprintf(rows[2], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[3], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[4], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[5], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[6], 26, "BACK");
+                char rows[9][26];
+                snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
+                snprintf(rows[1], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
+                snprintf(rows[2], 26, "THEME    : %s", getThemeName());
+                snprintf(rows[3], 26, "DISPLAY  : %s", scrNames[scrId]);
+                snprintf(rows[4], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[5], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[6], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[7], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[8], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -329,13 +358,19 @@ public:
                 return;
             } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
-                if (sel == 0) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
-                else if (sel == 1) {
+                if (sel == 0) {
+                    uint8_t& pm = perfModeRef(); pm = (pm + 1) % 3;
+                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("perf_m", pm); sp.end();
+                    setCpuFrequencyMhz(pm == 0 ? 240 : 80);
+                    toneBeep(980, 35); redraw = true;
+                } else if (sel == 1) {
+                    bool& sdOn = sdEnabledRef(); sdOn = !sdOn;
+                    Preferences sp; sp.begin("sys_cfg", false); sp.putBool("sd_en", sdOn); sp.end();
+                    toneBeep(940, 35); redraw = true;
+                } else if (sel == 2) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
+                else if (sel == 3) {
                     scrId = (scrId + 1) % 4;
-                    Preferences sp;
-                    sp.begin("sys_cfg", false);
-                    sp.putUChar("scr_id", scrId);
-                    sp.end();
+                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("scr_id", scrId); sp.end();
                     toneBeep(1040, 60);
                     gfx->fillScreen(0x0000);
                     gfx->setTextColor(0x07E0); gfx->setCursor(18, 52);
@@ -344,11 +379,10 @@ public:
                     gfx->print("REBOOTING...");
                     delay(700);
                     ESP.restart();
-                }
-                else if (sel == 2) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
-                else if (sel == 3) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
-                else if (sel == 4) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
-                else if (sel == 5) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                } else if (sel == 4) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
+                else if (sel == 5) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
+                else if (sel == 6) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
+                else if (sel == 7) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);
