@@ -97,7 +97,7 @@ public:
                 disp.checkBatteryGuard();
                 uint32_t now = millis();
                 if (!redraw && now - lastHudMs >= 2000) {
-                    disp.drawMiniBatteryOnGfx();
+                    disp.drawMiniBatteryOnGfx(true);
                     lastHudMs = now;
                 }
                 if (redraw) {
@@ -116,7 +116,7 @@ public:
                         gfx->setCursor(62, 3);
                         gfx->print("[SD]");
                     }
-                    disp.drawMiniBatteryOnGfx();
+                    disp.drawMiniBatteryOnGfx(true);
 
                     int prevIdx = (sel + COUNT - 1) % COUNT;
                     int nextIdx = (sel + 1) % COUNT;
@@ -192,6 +192,43 @@ public:
         }
     }
 
+    static uint8_t& themeIndexRef() {
+        static bool init = false;
+        static uint8_t idx = 0; // 0:CYAN, 1:GREEN, 2:AMBER, 3:CRIMSON, 4:PURPLE
+        if (!init) {
+            Preferences p;
+            p.begin("sys_cfg", true);
+            idx = p.getUChar("thm", 0) % 5;
+            p.end();
+            init = true;
+        }
+        return idx;
+    }
+
+    static void cycleThemeIndex() {
+        uint8_t& idx = themeIndexRef();
+        idx = (idx + 1) % 5;
+        Preferences p;
+        p.begin("sys_cfg", false);
+        p.putUChar("thm", idx);
+        p.end();
+    }
+
+    static uint16_t getThemeAccent() {
+        static const uint16_t cols[5] = {0x07FF, 0x07E0, 0xFD20, 0xF800, 0xF81F};
+        return cols[themeIndexRef() % 5];
+    }
+
+    static uint16_t getThemeHeaderBg() {
+        static const uint16_t bgs[5] = {0x0861, 0x0200, 0x4100, 0x4000, 0x4008};
+        return bgs[themeIndexRef() % 5];
+    }
+
+    static const char* getThemeName() {
+        static const char* names[5] = {"CYAN", "GREEN", "AMBER", "CRIMSON", "PURPLE"};
+        return names[themeIndexRef() % 5];
+    }
+
     static void showSettingsMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
         Preferences p;
@@ -201,46 +238,57 @@ public:
         p.end();
 
         int sel = 0;
-        const int SET_COUNT = 5;
+        int topIdx = 0;
+        const int SET_COUNT = 6;
+        const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
 
         while (true) {
             disp.checkBatteryGuard();
             if (redraw) {
+                uint16_t acc = getThemeAccent();
+                uint16_t hdrBg = getThemeHeaderBg();
+
                 gfx->fillScreen(0x0000);
-                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, 0x4008);
-                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, 0xF81F);
-                gfx->setTextColor(0xF81F); gfx->setTextSize(1);
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
-                disp.drawMiniBatteryOnGfx();
+                disp.drawMiniBatteryOnGfx(true);
 
-                char rows[5][26];
-                snprintf(rows[0], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[1], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[2], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[3], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[4], 26, "BACK");
+                char rows[6][26];
+                snprintf(rows[0], 26, "THEME    : %s", getThemeName());
+                snprintf(rows[1], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[2], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[3], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[4], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[5], 26, "BACK");
 
-                for (int i = 0; i < SET_COUNT; i++) {
+                if (sel < topIdx) topIdx = sel;
+                if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
+
+                for (int i = 0; i < VISIBLE; i++) {
+                    int idx = topIdx + i;
                     int y = 21 + i * 18;
-                    if (i == sel) {
-                        gfx->fillRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, 0xF81F);
+                    if (idx == sel) {
+                        gfx->fillRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, acc);
                         gfx->setTextColor(0x0000);
                         gfx->setCursor(11, y + 2);
                         gfx->print("> ");
-                        gfx->print(rows[i]);
+                        gfx->print(rows[idx]);
                     } else {
                         gfx->drawRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, 0x2104);
                         gfx->setTextColor(0xFFFF);
                         gfx->setCursor(13, y + 2);
-                        gfx->print(rows[i]);
+                        gfx->print(rows[idx]);
                     }
                 }
 
                 gfx->drawRect(DOOM_PANEL_W - 8, 20, 4, 90, 0x4208);
                 int barH = 90 / SET_COUNT;
-                gfx->fillRect(DOOM_PANEL_W - 8, 20 + sel * barH, 4, barH, 0xF81F);
+                int barY = 20 + (sel * (90 - barH)) / (SET_COUNT - 1);
+                gfx->fillRect(DOOM_PANEL_W - 8, barY, 4, barH, acc);
 
                 gfx->setTextColor(0x9CD3); gfx->setCursor(8, 116);
                 gfx->print("A:CHANGE        B:BACK");
@@ -258,20 +306,24 @@ public:
             } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
                 if (sel == 0) {
+                    cycleThemeIndex();
+                    toneBeep(980, 35);
+                    redraw = true;
+                } else if (sel == 1) {
                     rot = (rot == 1) ? 3 : 1;
                     disp.setRotationMode(rot);
                     toneBeep(880, 40);
                     redraw = true;
-                } else if (sel == 1) {
+                } else if (sel == 2) {
                     inv = !inv;
                     disp.setInvertMode(inv);
                     toneBeep(880, 40);
                     redraw = true;
-                } else if (sel == 2) {
+                } else if (sel == 3) {
                     toggleSoundEnabled();
                     toneBeep(880, 40);
                     redraw = true;
-                } else if (sel == 3) {
+                } else if (sel == 4) {
                     Preferences gp;
                     gp.begin("arcade_hi", false);
                     gp.clear();
@@ -299,16 +351,17 @@ public:
             disp.checkBatteryGuard();
             if (redraw) {
                 gfx->fillScreen(0x0000);
-                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, 0x0861);
-                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, 0x07FF);
-                gfx->setTextColor(0x07FF); gfx->setTextSize(1);
+                uint16_t acc = getThemeAccent();
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, getThemeHeaderBg());
+                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / BENCHMARK");
-                disp.drawMiniBatteryOnGfx();
+                disp.drawMiniBatteryOnGfx(true);
 
                 for (int i = 0; i < SUB_COUNT; i++) {
                     int y = 21 + i * 18;
                     if (i == sel) {
-                        gfx->fillRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, 0x07FF);
+                        gfx->fillRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, acc);
                         gfx->setTextColor(0x0000);
                         gfx->setCursor(11, y + 2);
                         gfx->print("> ");
@@ -323,7 +376,7 @@ public:
 
                 gfx->drawRect(DOOM_PANEL_W - 8, 20, 4, 90, 0x4208);
                 int barH = 90 / SUB_COUNT;
-                gfx->fillRect(DOOM_PANEL_W - 8, 20 + sel * barH, 4, barH, 0x07FF);
+                gfx->fillRect(DOOM_PANEL_W - 8, 20 + sel * barH, 4, barH, acc);
 
                 gfx->setTextColor(0x9CD3); gfx->setCursor(8, 116);
                 gfx->print("A:OPEN          B:BACK");
@@ -418,7 +471,7 @@ private:
 
     static bool checkExit(Display &disp) {
         disp.checkBatteryGuard();
-        disp.drawMiniBatteryOnGfx();
+        disp.drawMiniBatteryOnGfx(true);
         if (digitalRead(DOOM_PIN_BTN_START) == LOW && digitalRead(DOOM_PIN_BTN_SELECT) == LOW) {
             while (digitalRead(DOOM_PIN_BTN_START) == LOW || digitalRead(DOOM_PIN_BTN_SELECT) == LOW) delay(15);
             delay(180);
@@ -752,6 +805,7 @@ private:
         gfx->setCursor(4, 3); gfx->print("SC:");
         gfx->setTextColor(0xFFE0); gfx->setCursor(54, 3); gfx->printf("HI:%d", best);
         gfx->setTextColor(0xBDF7); gfx->setCursor(108, 3); gfx->print("SEL+ST");
+        disp.drawMiniBatteryOnGfx(true);
 
         while (true) {
             if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }

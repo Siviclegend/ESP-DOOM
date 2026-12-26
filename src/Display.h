@@ -431,12 +431,12 @@ public:
         else strikes = 0;
     }
 
-    void drawMiniBatteryOnGfx()
+    void drawMiniBatteryOnGfx(bool force = true)
     {
         if (!_gfx) return;
         static uint32_t lastDraw = 0;
         uint32_t now = millis();
-        if (now - lastDraw < 2000 && lastDraw != 0) return;
+        if (!force && (now - lastDraw < 2000) && lastDraw != 0) return;
         lastDraw = now;
 
         uint32_t mvSum = 0;
