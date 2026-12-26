@@ -53,7 +53,7 @@ public:
             DOOM_PIN_LCD_CS,
             DOOM_PIN_LCD_SCK,
             DOOM_PIN_LCD_MOSI,
-            -1, FSPI);
+            -1, HSPI);
 
         Preferences sp;
         sp.begin("sys_cfg", true);
