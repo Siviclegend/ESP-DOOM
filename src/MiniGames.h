@@ -118,6 +118,25 @@ public:
                         gfx->print("[SD]");
                     }
                     disp.drawMiniBatteryOnGfx(true);
+                    lastHudMs = now;
+                }
+                if (redraw) {
+                    auto* gfx = disp.getCanvas();
+                    gfx->fillScreen(0x0000);
+
+                    gfx->fillRect(0, 0, DOOM_PANEL_W, 14, 0x10A2);
+                    gfx->drawFastHLine(0, 14, DOOM_PANEL_W, 0x4208);
+                    gfx->setTextSize(1);
+                    gfx->setTextColor(0x07E0);
+                    gfx->setCursor(4, 3);
+                    gfx->print("ESP-DOOM");
+
+                    if (SD.cardType() != CARD_NONE) {
+                        gfx->setTextColor(0x05FF);
+                        gfx->setCursor(62, 3);
+                        gfx->print("[SD]");
+                    }
+                    disp.drawMiniBatteryOnGfx(true);
 
                     int prevIdx = (sel + COUNT - 1) % COUNT;
                     int nextIdx = (sel + 1) % COUNT;
@@ -237,11 +256,13 @@ public:
         p.begin("sys_cfg", true);
         uint8_t rot = p.getUChar("rot", 1);
         bool inv = p.getBool("inv", false);
+        uint8_t scrId = p.getUChar("scr_id", 0) % 4;
         p.end();
 
+        const char* scrNames[4] = {"160x128", "128x128", "240x240", "320x240"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 6;
+        const int SET_COUNT = 7;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -259,13 +280,14 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[6][26];
+                char rows[7][26];
                 snprintf(rows[0], 26, "THEME    : %s", getThemeName());
-                snprintf(rows[1], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[2], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[3], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[4], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[5], 26, "BACK");
+                snprintf(rows[1], 26, "DISPLAY  : %s", scrNames[scrId]);
+                snprintf(rows[2], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[3], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[4], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[5], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[6], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -307,36 +329,27 @@ public:
                 return;
             } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
-                if (sel == 0) {
-                    cycleThemeIndex();
-                    toneBeep(980, 35);
-                    redraw = true;
-                } else if (sel == 1) {
-                    rot = (rot == 1) ? 3 : 1;
-                    disp.setRotationMode(rot);
-                    toneBeep(880, 40);
-                    redraw = true;
-                } else if (sel == 2) {
-                    inv = !inv;
-                    disp.setInvertMode(inv);
-                    toneBeep(880, 40);
-                    redraw = true;
-                } else if (sel == 3) {
-                    toggleSoundEnabled();
-                    toneBeep(880, 40);
-                    redraw = true;
-                } else if (sel == 4) {
-                    Preferences gp;
-                    gp.begin("arcade_hi", false);
-                    gp.clear();
-                    gp.end();
-                    resetDone = true;
-                    toneBeep(440, 80);
-                    redraw = true;
-                } else {
-                    toneBeep(400, 30);
-                    return;
+                if (sel == 0) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
+                else if (sel == 1) {
+                    scrId = (scrId + 1) % 4;
+                    Preferences sp;
+                    sp.begin("sys_cfg", false);
+                    sp.putUChar("scr_id", scrId);
+                    sp.end();
+                    toneBeep(1040, 60);
+                    gfx->fillScreen(0x0000);
+                    gfx->setTextColor(0x07E0); gfx->setCursor(18, 52);
+                    gfx->printf("DISPLAY: %s", scrNames[scrId]);
+                    gfx->setTextColor(0xFFFF); gfx->setCursor(28, 68);
+                    gfx->print("REBOOTING...");
+                    delay(700);
+                    ESP.restart();
                 }
+                else if (sel == 2) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
+                else if (sel == 3) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
+                else if (sel == 4) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
+                else if (sel == 5) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                else { toneBeep(400, 30); return; }
             }
             delay(15);
         }

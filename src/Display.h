@@ -14,8 +14,29 @@
 
 class Display : public IDoomDisplay
 {
-public:
+    uint8_t _scrMode = 0;
 
+    void presentBuffer(const uint16_t* buf) {
+        if (!_gfx || !buf) return;
+        if (_scrMode == 0) {
+            _gfx->draw16bitRGBBitmap(0, 0, buf, DOOM_PANEL_W, DOOM_PANEL_H);
+            return;
+        }
+        int dstW = (_scrMode == 1) ? 128 : ((_scrMode == 2) ? 240 : 320);
+        int dstH = (_scrMode == 1) ? 128 : ((_scrMode == 2) ? 240 : 240);
+        static uint16_t lineBuf[320];
+        for (int dy = 0; dy < dstH; dy++) {
+            int sy = (dy * DOOM_PANEL_H) / dstH;
+            const uint16_t* srcRow = buf + sy * DOOM_PANEL_W;
+            for (int dx = 0; dx < dstW; dx++) {
+                int sx = (dx * DOOM_PANEL_W) / dstW;
+                lineBuf[dx] = srcRow[sx];
+            }
+            _gfx->draw16bitRGBBitmap(0, dy, lineBuf, dstW, 1);
+        }
+    }
+
+public:
     bool begin() override
     {
         if (DOOM_PIN_LCD_BLK >= 0)
@@ -32,18 +53,31 @@ public:
             DOOM_PIN_LCD_CS,
             DOOM_PIN_LCD_SCK,
             DOOM_PIN_LCD_MOSI,
-            -1, HSPI);
+            -1, FSPI);
 
-        _gfx = new Arduino_ST7735(_bus, DOOM_PIN_LCD_RST, 3, false, 128, 160, 0, 0, 0, 0, false);
+        Preferences sp;
+        sp.begin("sys_cfg", true);
+        _scrMode = sp.getUChar("scr_id", 0) % 4;
+        sp.end();
+
+        if (_scrMode == 0) {
+            _gfx = new Arduino_ST7735(_bus, DOOM_PIN_LCD_RST, 3, false, 128, 160, 0, 0, 0, 0, false);
+        } else if (_scrMode == 1) {
+            _gfx = new Arduino_ST7735(_bus, DOOM_PIN_LCD_RST, 0, false, 128, 128, 0, 0, 0, 0, false);
+        } else if (_scrMode == 2) {
+            _gfx = new Arduino_ST7789(_bus, DOOM_PIN_LCD_RST, 0, true, 240, 240, 0, 0, 0, 0);
+        } else {
+            _gfx = new Arduino_ILI9341(_bus, DOOM_PIN_LCD_RST, 1, false);
+        }
 
         if (!_gfx->begin(40000000))
             return false;
 
-        _gfx->invertDisplay(false);
+        _gfx->invertDisplay(_scrMode == 2);
         applyDisplaySettings();
         _gfx->fillScreen(0x0000);
 
-        _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+        _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!_fb)
             _fb = (uint16_t *)malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
 
@@ -93,7 +127,7 @@ public:
 
         drawFpsToBuffer(fps);
         drawBatToBuffer(batPct);
-        delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+        delayMicroseconds(15); presentBuffer(_fb);
     }
 
     void runFpsBenchmark(bool returnToMenu = false)
