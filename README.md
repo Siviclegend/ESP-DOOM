@@ -8,6 +8,8 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
 
 </div>
 
+> 🚧 **BETA RELEASE:** This project is currently in **beta testing**. If you encounter any bugs, hardware quirks, or compilation issues, please report them in the **[Issues](../../issues)** tab — feedback and pull requests are very welcome!
+
 ---
 
 ## ✨ Features
