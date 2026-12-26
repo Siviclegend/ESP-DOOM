@@ -89,14 +89,12 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
 3. Download/clone this repository and open the project folder in VS Code (`File -> Open Folder...`).
 4. Place your `doom1.wad` file (id Software Shareware WAD) into the `data/` folder.
 5. Click the **Build** icon (✓) on the bottom status bar once so PlatformIO downloads `ESP-DOOM` and `GFX Library for Arduino`.
-6. Copy `patches/DoomGlue.cpp` into `.pio/libdeps/esp32-s3-devkitc-1/ESP-DOOM/src/` (confirm overwrite).
 7. Disconnect the battery jumper, plug the ESP32-S3 into USB, and click:
    * **Upload** (`→` arrow on the bottom bar) to flash the firmware.
    * **PlatformIO Icon (Ant) -> Project Tasks -> esp32-s3-devkitc-1 -> Platform -> Upload Filesystem Image** to upload `doom1.wad` to LittleFS.
 
 ### Option B: Linux / macOS (CLI)
 1. Place your `doom1.wad` file inside the `data/` folder.
-2. Run `pio pkg install` and copy `patches/DoomGlue.cpp` into `.pio/libdeps/esp32-s3-devkitc-1/ESP-DOOM/src/`.
 3. Flash firmware and filesystem:
    ```bash
    pio run -t upload
