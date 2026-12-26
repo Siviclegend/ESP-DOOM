@@ -19,7 +19,7 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
   * Persistent savegames stored on internal flash (`LittleFS`).
   * Keyboard-free controls: `SELECT` cycles weapons (`1–7`), short-press `START` confirms (`ENTER`), hold `START` (`0.4s`) opens the pause menu.
 * **Built-in Game Launcher (`POCKET CONSOLE`):**
-  * **Street Racer**, **Tetris**, **Snake**, and **Arkanoid**.
+  * **Street Racer**, **Tetris**, **Snake**, **Arkanoid**, and **Minesweeper**.
   * Non-volatile high scores (`HI`) saved in `NVS (Preferences)`.
   * Dynamic CPU downclocking to **80 MHz** in launcher & arcade games (with Wi-Fi/BT disabled) to extend battery life.
 * **Hardware Diagnostic & Stress Suite (`BENCHMARK`):**

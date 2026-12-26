@@ -56,14 +56,15 @@ public:
     }
 
     static void drawHackIcon(Arduino_GFX* gfx, int idx, int cx, int cy, int scale, uint16_t col) {
-        static const uint16_t icons[7][16] = {
+        static const uint16_t icons[8][16] = {
             {0x07E0,0x1FF8,0x3FFC,0x7FFE,0x7FFE,0xFFFF,0xFFFF,0xE007,0xC003,0xC3C3,0xE7E7,0xFFFF,0x7DBE,0x3C3C,0x1FF8,0x07E0},
             {0x03C0,0x07E0,0x07E0,0x1FF8,0x3FFC,0x3FFC,0x0FF0,0x07E0,0x1FF8,0x3FFC,0x3FFC,0x0FF0,0x07E0,0x1FF8,0x1998,0x0000},
             {0x0000,0x03C0,0x03C0,0x03C0,0x03C0,0x0000,0x1E00,0x1E00,0x1F80,0x1F80,0x0000,0x07E0,0x07E0,0x0180,0x0180,0x0000},
             {0x0000,0x0030,0x0030,0x0000,0x0FE0,0x1FF0,0x1830,0x1800,0x1FF0,0x0FF8,0x0018,0x0018,0x1FF8,0x1FF0,0x0000,0x0000},
             {0xFFFE,0xFFFE,0x0000,0xDB6C,0xDB6C,0x0000,0x0180,0x0180,0x0000,0x0000,0x0000,0x0000,0x0000,0x07E0,0x0FF0,0x0000},
             {0x1248,0x1248,0x3FFC,0x7FFE,0x6006,0x6186,0x63C6,0x67E6,0x67E6,0x63C6,0x6186,0x6006,0x7FFE,0x3FFC,0x1248,0x1248},
-            {0x0180,0x0990,0x1BD8,0x3FFC,0x7E7E,0x3C3C,0xF81F,0xF81F,0x3C3C,0x7E7E,0x3FFC,0x1BD8,0x0990,0x0180,0x0000,0x0000}
+            {0x0180,0x0990,0x1BD8,0x3FFC,0x7E7E,0x3C3C,0xF81F,0xF81F,0x3C3C,0x7E7E,0x3FFC,0x1BD8,0x0990,0x0180,0x0000,0x0000},
+            {0x0180,0x0180,0x1998,0x3FFC,0x1FF8,0x3FFC,0x7CFE,0xF87F,0xF87F,0x7CFE,0x3FFC,0x1FF8,0x3FFC,0x1998,0x0180,0x0180}
         };
         int ox = cx - 8 * scale;
         int oy = cy - 8 * scale;
@@ -82,10 +83,10 @@ public:
         setCpuFrequencyMhz(80);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
 
-        const char* titles[] = {"DOOM 3D", "RACER", "TETRIS", "SNAKE", "ARKANOID", "BENCHMARK", "SETTINGS"};
-        const char* subs[]   = {"ID TECH 1 ENGINE", "HIGHWAY ARCADE", "CLASSIC BLOCKS", "RETRO NIBBLES", "BRICK BREAKER", "HW & STRESS TOOLS", "DISPLAY & SYSTEM"};
-        const uint16_t accents[] = {0xF800, 0x05FF, 0xFFE0, 0x07E0, 0xFD20, 0x07FF, 0xF81F};
-        const int COUNT = 7;
+        const char* titles[] = {"DOOM 3D", "RACER", "TETRIS", "SNAKE", "ARKANOID", "BENCHMARK", "SETTINGS", "MINES"};
+        const char* subs[]   = {"ID TECH 1 ENGINE", "HIGHWAY ARCADE", "CLASSIC BLOCKS", "RETRO NIBBLES", "BRICK BREAKER", "HW & STRESS TOOLS", "DISPLAY & SYSTEM", "CLASSIC MINESWEEPER"};
+        const uint16_t accents[] = {0xF800, 0x05FF, 0xFFE0, 0x07E0, 0xFD20, 0x07FF, 0xF81F, 0xF800};
+        const int COUNT = 8;
 
         int sel = 0;
         while (true) {
@@ -189,6 +190,7 @@ public:
             else if (choice == 4) playArkanoid(disp);
             else if (choice == 5) showBenchmarkMenu(disp);
             else if (choice == 6) showSettingsMenu(disp);
+            else if (choice == 7) playMinesweeper(disp);
         }
     }
 
@@ -895,6 +897,158 @@ private:
                 lastScore = score;
             }
             delay(18);
+        }
+    }
+
+    static void playMinesweeper(Display &disp) {
+        auto* gfx = disp.getCanvas();
+        const int COLS = 10, ROWS = 8, MINES = 12;
+        const int CW = 15, CH = 13, OX = 5, OY = 18;
+        const uint16_t numCols[9] = {0x7BEF, 0x05FF, 0x07E0, 0xF800, 0x001F, 0x8800, 0x07FF, 0xFFFF, 0xBDF7};
+
+        uint8_t board[ROWS][COLS];
+        uint8_t state[ROWS][COLS];
+        int cx = 4, cy = 3, flagsLeft = MINES;
+        bool generated = false, gameOver = false, win = false;
+        uint32_t startMs = 0, elapsedSec = 0;
+        int bestSec = loadBest("mines");
+
+        auto resetGame = [&]() {
+            memset(board, 0, sizeof(board));
+            memset(state, 0, sizeof(state));
+            flagsLeft = MINES; generated = false; gameOver = false; win = false;
+            startMs = 0; elapsedSec = 0;
+        };
+
+        auto placeMines = [&](int safeX, int safeY) {
+            int placed = 0;
+            while (placed < MINES) {
+                int rx = random(0, COLS), ry = random(0, ROWS);
+                if (board[ry][rx] == 9) continue;
+                if (abs(rx - safeX) <= 1 && abs(ry - safeY) <= 1) continue;
+                board[ry][rx] = 9;
+                placed++;
+            }
+            for (int r = 0; r < ROWS; r++) {
+                for (int c = 0; c < COLS; c++) {
+                    if (board[r][c] == 9) continue;
+                    uint8_t cnt = 0;
+                    for (int dr = -1; dr <= 1; dr++)
+                        for (int dc = -1; dc <= 1; dc++) {
+                            int nr = r + dr, nc = c + dc;
+                            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && board[nr][nc] == 9) cnt++;
+                        }
+                    board[r][c] = cnt;
+                }
+            }
+            generated = true;
+            startMs = millis();
+        };
+
+        auto revealCell = [&](auto& self, int x, int y) -> void {
+            if (x < 0 || x >= COLS || y < 0 || y >= ROWS || state[y][x] != 0) return;
+            state[y][x] = 1;
+            if (board[y][x] == 0) {
+                for (int dr = -1; dr <= 1; dr++)
+                    for (int dc = -1; dc <= 1; dc++)
+                        if (dr != 0 || dc != 0) self(self, x + dc, y + dr);
+            }
+        };
+
+        resetGame();
+        bool redraw = true;
+
+        while (true) {
+            if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }
+
+            if (generated && !gameOver && !win) {
+                uint32_t sec = (millis() - startMs) / 1000;
+                if (sec != elapsedSec) { elapsedSec = sec; redraw = true; }
+            }
+
+            if (redraw) {
+                gfx->fillScreen(0x0000);
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 14, 0x10A2);
+                gfx->setTextSize(1);
+                gfx->setTextColor(0xF800); gfx->setCursor(4, 3); gfx->printf("M:%d", flagsLeft);
+                gfx->setTextColor(0xFFFF); gfx->setCursor(44, 3); gfx->printf("T:%lus", (unsigned long)elapsedSec);
+                if (bestSec > 0) {
+                    gfx->setTextColor(0xFFE0); gfx->setCursor(86, 3); gfx->printf("HI:%ds", bestSec);
+                }
+                disp.drawMiniBatteryOnGfx(true);
+
+                for (int r = 0; r < ROWS; r++) {
+                    for (int c = 0; c < COLS; c++) {
+                        int px = OX + c * CW, py = OY + r * CH;
+                        if (state[r][c] == 0) {
+                            gfx->fillRect(px + 1, py + 1, CW - 2, CH - 2, 0x5AEB);
+                        } else if (state[r][c] == 2) {
+                            gfx->fillRect(px + 1, py + 1, CW - 2, CH - 2, 0x5AEB);
+                            gfx->setTextColor(0xF800); gfx->setCursor(px + 5, py + 3); gfx->print("F");
+                        } else {
+                            gfx->fillRect(px + 1, py + 1, CW - 2, CH - 2, 0x18E3);
+                            if (board[r][c] == 9) gfx->fillCircle(px + CW / 2, py + CH / 2, 3, 0xF800);
+                            else if (board[r][c] > 0) {
+                                gfx->setTextColor(numCols[board[r][c]]);
+                                gfx->setCursor(px + 5, py + 3);
+                                gfx->print(board[r][c]);
+                            }
+                        }
+                        if (c == cx && r == cy) gfx->drawRect(px, py, CW, CH, 0xFFE0);
+                    }
+                }
+
+                if (gameOver || win) {
+                    gfx->fillRoundRect(20, 48, 120, 36, 5, win ? 0x0320 : 0x8800);
+                    gfx->drawRoundRect(20, 48, 120, 36, 5, 0xFFFF);
+                    gfx->setTextColor(0xFFFF);
+                    gfx->setCursor(win ? 48 : 42, 54);
+                    gfx->print(win ? "CLEARED!" : "BOOM! OVER");
+                    gfx->setCursor(32, 68);
+                    gfx->print("A: Play Again");
+                }
+                redraw = false;
+            }
+
+            if (digitalRead(DOOM_PIN_BTN_UP) == LOW) { cy = (cy + ROWS - 1) % ROWS; redraw = true; delay(130); }
+            else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) { cy = (cy + 1) % ROWS; redraw = true; delay(130); }
+            else if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW) { cx = (cx + COLS - 1) % COLS; redraw = true; delay(130); }
+            else if (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW) { cx = (cx + 1) % COLS; redraw = true; delay(130); }
+            else if (digitalRead(DOOM_PIN_BTN_B) == LOW && !gameOver && !win) {
+                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                if (state[cy][cx] == 0 && flagsLeft > 0) { state[cy][cx] = 2; flagsLeft--; toneBeep(700, 15); redraw = true; }
+                else if (state[cy][cx] == 2) { state[cy][cx] = 0; flagsLeft++; toneBeep(500, 15); redraw = true; }
+            }
+            else if (digitalRead(DOOM_PIN_BTN_A) == LOW) {
+                while (digitalRead(DOOM_PIN_BTN_A) == LOW) delay(10);
+                if (gameOver || win) { resetGame(); redraw = true; }
+                else if (state[cy][cx] == 0) {
+                    if (!generated) placeMines(cx, cy);
+                    if (board[cy][cx] == 9) {
+                        gameOver = true;
+                        for (int r = 0; r < ROWS; r++)
+                            for (int c = 0; c < COLS; c++)
+                                if (board[r][c] == 9) state[r][c] = 1;
+                        toneBeep(130, 320);
+                    } else {
+                        revealCell(revealCell, cx, cy);
+                        toneBeep(650, 20);
+                        int closedSafe = 0;
+                        for (int r = 0; r < ROWS; r++)
+                            for (int c = 0; c < COLS; c++)
+                                if (board[r][c] != 9 && state[r][c] != 1) closedSafe++;
+                        if (closedSafe == 0) {
+                            win = true;
+                            int finalSec = (int)((millis() - startMs) / 1000);
+                            if (finalSec < 1) finalSec = 1;
+                            if (bestSec == 0 || finalSec < bestSec) { bestSec = finalSec; saveBest("mines", bestSec); }
+                            toneBeep(1040, 120);
+                        }
+                    }
+                    redraw = true;
+                }
+            }
+            delay(15);
         }
     }
 };
