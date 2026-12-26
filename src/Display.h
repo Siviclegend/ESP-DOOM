@@ -90,7 +90,7 @@ public:
 
         drawFpsToBuffer(fps);
         drawBatToBuffer(batPct);
-        _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+        delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
     }
 
     void runFpsBenchmark(bool returnToMenu = false)
@@ -132,7 +132,7 @@ public:
                     _fb[y * DOOM_PANEL_W + x] = rowCol + (x << 1);
             }
 
-            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             totalFrames++;
             secFrames++;
 
@@ -541,7 +541,7 @@ public:
             drawTextToFb(63, 62, "by X99", 0x0000, 1);
             drawTextToFb(62, 61, "by X99", 0x07E0, 1);
 
-            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             delay(25);
         }
 
@@ -707,7 +707,7 @@ public:
             drawStrToFb(3, 3, topStr, 0x07E0);
             drawStrToFb(3, 120, botStr, 0xFFE0);
 
-            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
         }
     }
 
@@ -824,7 +824,7 @@ public:
             drawStrToFb(6, 5, (trackIdx == 0) ? "1/2: DOOM E1M1" : "2/2: TETRIS THEME", 0x07E0);
             drawStrToFb(6, 118, "L/R:TRACK        B:EXIT", 0xFFE0);
 
-            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             checkBatteryGuard();
             delay(18);
         }
@@ -832,7 +832,7 @@ public:
 
     Arduino_GFX* getCanvas() { return _gfx; }
     uint16_t* getBuffer() { return _fb; }
-    void flush() { if (_gfx && _fb) _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
+    void flush() { if (_gfx && _fb) delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
     int width()  const override { return DOOM_PANEL_W; }
     int height() const override { return DOOM_PANEL_H; }
 

@@ -581,8 +581,7 @@ private:
             fbFillRect(fb, padX, padY - 13, padW, 4, 0xFFFF);
             fbFillRect(fb, (int)bx, (int)by - 13, 3, 3, 0xFFE0);
 
-            for (int y = 0; y < 115; y++)
-                gfx->draw16bitRGBBitmap(0, 13 + y, fb + y * DOOM_PANEL_W, DOOM_PANEL_W, 1);
+            gfx->draw16bitRGBBitmap(0, 13, fb, DOOM_PANEL_W, 115);
 
             if (score != lastScore) {
                 gfx->fillRect(22, 3, 84, 9, 0x0000);
