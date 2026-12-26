@@ -80,7 +80,7 @@ public:
     }
 
     static void runArcadeLoop(Display &disp) {
-        setCpuFrequencyMhz(80);
+        setCpuFrequencyMhz(240);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
 
         const char* titles[] = {"DOOM 3D", "RACER", "TETRIS", "SNAKE", "ARKANOID", "BENCHMARK", "SETTINGS", "MINES"};
@@ -413,7 +413,7 @@ public:
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
                     setCpuFrequencyMhz(240);
                     disp.runFpsBenchmark(true);
-                    setCpuFrequencyMhz(80);
+                    setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
                     redraw = true;
                 } else if (sel == 1) {
@@ -425,7 +425,7 @@ public:
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
                     setCpuFrequencyMhz(240);
                     disp.runFurmarkTest();
-                    setCpuFrequencyMhz(80);
+                    setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
                     redraw = true;
                 } else if (sel == 3) {
