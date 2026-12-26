@@ -15,6 +15,8 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
 ## ✨ Features
 
 > ⚠️ **Note:** Multi-display profiles (`128x128`, `240x240`, `320x240`) in `SETTINGS` are **experimental** (only `160x128 ST7735` is verified on hardware).
+
+- **DOOM 3D Engine & Renderer:** Zero-copy direct rendering from fast IRAM, WAD selector from internal flash or SD card (`[IN]` / `[SD]`), persistent savegames, and hardware PWM audio synthesis.
 * **DOOM (3D FPS):**
   * Smooth **30 FPS** at native `160×128` resolution via SRAM DMA framebuffer.
   * Hardware timer-driven PWM audio (`11,025 Hz`).
