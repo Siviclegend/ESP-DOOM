@@ -283,13 +283,15 @@ public:
         uint8_t rot = p.getUChar("rot", 1);
         bool inv = p.getBool("inv", false);
         uint8_t scrId = p.getUChar("scr_id", 0) % 4;
+        uint8_t spiId = p.getUChar("spi_id", 0) % 3;
         p.end();
 
         const char* scrNames[4] = {"160x128", "128x128", "240x240", "320x240"};
+        const char* spiNames[3] = {"80 MHz (OC)", "40 MHz", "27 MHz"};
         const char* perfNames[3] = {"TURBO 240M", "ECO 80/240", "ULTRA ECO"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 9;
+        const int SET_COUNT = 10;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -307,16 +309,17 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[9][26];
+                char rows[10][26];
                 snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
-                snprintf(rows[1], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
-                snprintf(rows[2], 26, "THEME    : %s", getThemeName());
-                snprintf(rows[3], 26, "DISPLAY  : %s", scrNames[scrId]);
-                snprintf(rows[4], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[5], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[6], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[7], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[8], 26, "BACK");
+                snprintf(rows[1], 26, "SPI CLK  : %s", spiNames[spiId]);
+                snprintf(rows[2], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
+                snprintf(rows[3], 26, "THEME    : %s", getThemeName());
+                snprintf(rows[4], 26, "DISPLAY  : %s", scrNames[scrId]);
+                snprintf(rows[5], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[6], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[7], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[8], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[9], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -364,11 +367,22 @@ public:
                     setCpuFrequencyMhz(pm == 0 ? 240 : 80);
                     toneBeep(980, 35); redraw = true;
                 } else if (sel == 1) {
+                    spiId = (spiId + 1) % 3;
+                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("spi_id", spiId); sp.end();
+                    toneBeep(1040, 60);
+                    gfx->fillScreen(0x0000);
+                    gfx->setTextColor(0x07E0); gfx->setCursor(16, 52);
+                    gfx->printf("SPI CLK: %s", spiNames[spiId]);
+                    gfx->setTextColor(0xFFFF); gfx->setCursor(28, 68);
+                    gfx->print("REBOOTING...");
+                    delay(700);
+                    ESP.restart();
+                } else if (sel == 2) {
                     bool& sdOn = sdEnabledRef(); sdOn = !sdOn;
                     Preferences sp; sp.begin("sys_cfg", false); sp.putBool("sd_en", sdOn); sp.end();
                     toneBeep(940, 35); redraw = true;
-                } else if (sel == 2) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
-                else if (sel == 3) {
+                } else if (sel == 3) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
+                else if (sel == 4) {
                     scrId = (scrId + 1) % 4;
                     Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("scr_id", scrId); sp.end();
                     toneBeep(1040, 60);
@@ -379,10 +393,10 @@ public:
                     gfx->print("REBOOTING...");
                     delay(700);
                     ESP.restart();
-                } else if (sel == 4) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
-                else if (sel == 5) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
-                else if (sel == 6) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
-                else if (sel == 7) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                } else if (sel == 5) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
+                else if (sel == 6) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
+                else if (sel == 7) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
+                else if (sel == 8) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);

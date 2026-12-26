@@ -212,59 +212,10 @@ static void PollInput()
 {
     DG_Input->update();
 
-    static uint32_t selDownMs = 0;
-    static bool selEscSent = false;
-    static int wIdx = 0;
-    static const unsigned char wKeys[] = {'1', '2', '3', '4', '5', '6', '7'};
-    static unsigned char activeWKey = 0;
-    static uint32_t wKeyReleaseMs = 0;
-
-    if (activeWKey != 0 && millis() >= wKeyReleaseMs)
-    {
-        QueuePush(activeWKey, 0);
-        activeWKey = 0;
-    }
-
     for (auto& m : KEYMAP)
     {
-        if (m.button == DoomButton::Start)
-        {
-            if (DG_Input->pressed(DoomButton::Start))
-            {
-                selDownMs = millis();
-                selEscSent = false;
-            }
-            else if (DG_Input->down(DoomButton::Start) && !selEscSent && (millis() - selDownMs > 400))
-            {
-                QueuePush(KEY_ESCAPE, 1);
-                QueuePush(KEY_ESCAPE, 0);
-                selEscSent = true;
-            }
-            else if (DG_Input->released(DoomButton::Start))
-            {
-                if (!selEscSent)
-                {
-                    QueuePush(KEY_ENTER, 1);
-                    QueuePush(KEY_ENTER, 0);
-                }
-            }
-        }
-        else if (m.button == DoomButton::Select)
-        {
-            if (DG_Input->pressed(DoomButton::Select))
-            {
-                if (activeWKey != 0) QueuePush(activeWKey, 0);
-                activeWKey = wKeys[wIdx];
-                wIdx = (wIdx + 1) % 7;
-                QueuePush(activeWKey, 1);
-                wKeyReleaseMs = millis() + 70;
-            }
-        }
-        else
-        {
-            if (DG_Input->pressed(m.button))  QueuePush(m.key, 1);
-            if (DG_Input->released(m.button)) QueuePush(m.key, 0);
-        }
+        if (DG_Input->pressed(m.button))       QueuePush(m.key, 1);
+        else if (DG_Input->released(m.button)) QueuePush(m.key, 0);
     }
 }
 
@@ -293,11 +244,13 @@ void DG_DrawFrame()
     {
         int contentRow = panelRow + kCropY0;
         const uint8_t* srcRow = src + (size_t)yLUT[contentRow] * DOOMGENERIC_RESX;
+        uint32_t* row32 = (uint32_t*)row;
 
-        for (int panelCol = 0; panelCol < kOutW; panelCol++)
+        for (int panelCol = 0; panelCol < kOutW; panelCol += 2)
         {
-            int contentCol = panelCol + kCropX0;
-            row[panelCol] = DG_PaletteColor565(srcRow[xLUT[contentCol]]);
+            uint32_t p0 = DG_PaletteColor565(srcRow[xLUT[panelCol + kCropX0]]);
+            uint32_t p1 = DG_PaletteColor565(srcRow[xLUT[panelCol + 1 + kCropX0]]);
+            row32[panelCol >> 1] = p0 | (p1 << 16);
         }
 
         DG_Display->writeRow(kPanelX0, kPanelY0 + panelRow, row, kOutW);
@@ -306,7 +259,7 @@ void DG_DrawFrame()
     DG_Display->endFrame();
 }
 
-void DG_SleepMs(uint32_t ms) { delay(ms); }
+void DG_SleepMs(uint32_t ms) { if (ms > 0) delay(1); }
 
 uint32_t DG_GetTicksMs() { return millis(); }
 
