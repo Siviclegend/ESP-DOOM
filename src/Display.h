@@ -10,7 +10,6 @@
 #include <IDoomDisplay.h>
 #include "hw_conf.h"
 
-#define DOOM_PIN_BAT_ADC 2
 
 class Display : public IDoomDisplay
 {
@@ -913,7 +912,7 @@ public:
 
     Arduino_GFX* getCanvas() { return _gfx; }
     uint16_t* getBuffer() { return _fb; }
-    void flush() { if (_gfx && _fb) delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
+    void flush() { if (_gfx && _fb) { delayMicroseconds(15); presentBuffer(_fb); } }
     int width()  const override { return DOOM_PANEL_W; }
     int height() const override { return DOOM_PANEL_H; }
 

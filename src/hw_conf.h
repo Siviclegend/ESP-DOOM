@@ -32,3 +32,6 @@
 #define DOOM_PIN_SD_MOSI    39
 #define DOOM_PIN_SD_SCK     40
 #define DOOM_PIN_SD_MISO    41
+#ifndef DOOM_PIN_BAT_ADC
+#define DOOM_PIN_BAT_ADC 2
+#endif
