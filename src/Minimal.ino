@@ -1,3 +1,4 @@
+#include <SD.h>
 #include <WiFi.h>
 #include <FS.h>
 #include <LittleFS.h>
@@ -94,12 +95,20 @@ void setup() {
     MiniGames::runArcadeLoop(display);
     if (!LittleFS.begin(true)) { while (true) delay(1000); }
     LittleFS.mkdir("/savegame");
-    DG_FS = &LittleFS;
+
+    static SPIClass sdSPI(HSPI);
+    sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
+    bool sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
+    if (sdOk) SD.mkdir("/savegame");
+
     DG_Display = &display;
     DG_Input = &input;
     DG_PCM = &audio;
     display.getCanvas()->fillScreen(0x0000);
-    static String chosenWad = display.selectWadMenu(LittleFS);
+
+    bool useSd = false;
+    static String chosenWad = display.selectWadMenu(LittleFS, sdOk ? &SD : nullptr, useSd);
+    DG_FS = useSd ? (fs::FS*)&SD : (fs::FS*)&LittleFS;
     DoomGlue_Begin(chosenWad.c_str());
 }
 

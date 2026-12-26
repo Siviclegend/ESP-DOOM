@@ -1,3 +1,5 @@
+#include <Preferences.h>
+#include <SD.h>
 #include <LittleFS.h>
 #include <vector>
 #include <FS.h>
@@ -38,6 +40,7 @@ public:
             return false;
 
         _gfx->invertDisplay(false);
+        applyDisplaySettings();
         _gfx->fillScreen(0x0000);
 
         _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
@@ -300,29 +303,41 @@ public:
         _gfx->fillScreen(0x0000);
     }
 
-    String selectWadMenu(fs::FS &fs)
+    String selectWadMenu(fs::FS &intFs, fs::FS* sdFs, bool &useSd)
     {
-        std::vector<String> wads;
-        File root = fs.open("/");
-        if (root && root.isDirectory())
-        {
-            File f = root.openNextFile();
-            while (f)
-            {
-                if (!f.isDirectory())
-                {
-                    String name = String(f.name());
-                    if (!name.startsWith("/")) name = "/" + name;
-                    String lower = name;
-                    lower.toLowerCase();
-                    if (lower.endsWith(".wad")) wads.push_back(name);
+        struct WadItem { String path; String label; bool onSd; };
+        std::vector<WadItem> wads;
+
+        auto scanDir = [&](fs::FS &fs, bool isSd) {
+            File root = fs.open("/");
+            if (root && root.isDirectory()) {
+                File f = root.openNextFile();
+                while (f) {
+                    if (!f.isDirectory()) {
+                        String name = String(f.name());
+                        if (!name.startsWith("/")) name = "/" + name;
+                        String lower = name;
+                        lower.toLowerCase();
+                        if (lower.endsWith(".wad")) {
+                            String tag = isSd ? "[SD] " : "[IN] ";
+                            wads.push_back({name, tag + name.substring(1), isSd});
+                        }
+                    }
+                    f = root.openNextFile();
                 }
-                f = root.openNextFile();
             }
+        };
+
+        if (sdFs) scanDir(*sdFs, true);
+        scanDir(intFs, false);
+
+        useSd = false;
+        if (wads.empty()) return String(DOOM_WAD_PATH);
+        if (wads.size() == 1) {
+            useSd = wads[0].onSd;
+            return wads[0].path;
         }
 
-        if (wads.empty()) return String(DOOM_WAD_PATH);
-        if (wads.size() == 1) return wads[0];
 
         int sel = 0;
         bool redraw = true;
@@ -340,7 +355,7 @@ public:
                 for (size_t i = 0; i < wads.size() && i < 6; i++)
                 {
                     int y = 24 + i * 16;
-                    String label = wads[i];
+                    String label = wads[i].label;
                     if (label.startsWith("/")) label = label.substring(1);
                     if ((int)i == sel)
                     {
@@ -377,7 +392,7 @@ public:
             {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
                 _gfx->fillScreen(0x0000);
-                return wads[sel];
+                useSd = wads[sel].onSd; return wads[sel].path;
             }
             delay(15);
         }
@@ -828,6 +843,36 @@ public:
             checkBatteryGuard();
             delay(18);
         }
+    }
+
+    void applyDisplaySettings()
+    {
+        if (!_gfx) return;
+        Preferences p;
+        p.begin("sys_cfg", true);
+        uint8_t rot = p.getUChar("rot", 1);      // 1 = стандартный альбомный (90°), 3 = перевёрнутый (270°)
+        bool inv = p.getBool("inv", false);
+        p.end();
+        _gfx->setRotation(rot);
+        _gfx->invertDisplay(inv);
+    }
+
+    void setRotationMode(uint8_t rot)
+    {
+        Preferences p;
+        p.begin("sys_cfg", false);
+        p.putUChar("rot", rot);
+        p.end();
+        if (_gfx) _gfx->setRotation(rot);
+    }
+
+    void setInvertMode(bool inv)
+    {
+        Preferences p;
+        p.begin("sys_cfg", false);
+        p.putBool("inv", inv);
+        p.end();
+        if (_gfx) _gfx->invertDisplay(inv);
     }
 
     Arduino_GFX* getCanvas() { return _gfx; }

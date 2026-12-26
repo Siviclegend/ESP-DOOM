@@ -27,3 +27,8 @@
 #define DOOM_MUSIC_SYNTH
 #define DOOM_PIN_AUDIO      1
 #define DOOM_WAD_PATH       "/doom1.wad"
+
+#define DOOM_PIN_SD_CS      38
+#define DOOM_PIN_SD_MOSI    39
+#define DOOM_PIN_SD_SCK     40
+#define DOOM_PIN_SD_MISO    41
