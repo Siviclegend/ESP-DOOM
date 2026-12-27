@@ -24,7 +24,9 @@
 #define DOOM_PIN_BTN_START  18
 #define DOOM_PIN_BTN_SELECT 17
 
+#ifndef DOOM_MUSIC_SYNTH
 #define DOOM_MUSIC_SYNTH
+#endif
 #define DOOM_PIN_AUDIO      1
 #define DOOM_WAD_PATH       "/doom1.wad"
 

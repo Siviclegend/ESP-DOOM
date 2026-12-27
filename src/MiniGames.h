@@ -7,54 +7,6 @@
 
 class MiniGames {
 public:
-    static int showLauncher(Display &disp) {
-        auto* gfx = disp.getCanvas();
-        const char* items[] = {"1. DOOM (3D FPS)", "2. STREET RACER", "3. TETRIS", "4. SNAKE", "5. ARKANOID", "6. BENCHMARK"};
-        int sel = 0;
-        bool redraw = true;
-
-        while (true) {
-            disp.checkBatteryGuard();
-            if (redraw) {
-                gfx->fillScreen(0x0000);
-                gfx->fillRect(0, 0, DOOM_PANEL_W, 18, 0x8800);
-                gfx->setTextColor(0xFFFF); gfx->setTextSize(1);
-                gfx->setCursor(16, 5); gfx->print("POCKET CONSOLE");
-
-                float vBat = (analogReadMilliVolts(DOOM_PIN_BAT_ADC) * 2.039f) / 1000.0f;
-                int pct = (int)((vBat - 3.40f) * 100.0f / (4.18f - 3.40f));
-                if (pct < 0) pct = 0; if (pct > 100) pct = 100;
-
-                for (int i = 0; i < 6; i++) {
-                    int y = 21 + i * 14;
-                    if (i == sel) {
-                        gfx->fillRect(8, y - 3, DOOM_PANEL_W - 16, 14, 0x07E0);
-                        gfx->setTextColor(0x0000);
-                    } else gfx->setTextColor(0xFFFF);
-                    gfx->setCursor(14, y); gfx->print(items[i]);
-                }
-
-                gfx->drawFastHLine(0, 106, DOOM_PANEL_W, 0x4208);
-                gfx->setTextColor(0xFFE0); gfx->setCursor(8, 112);
-                if (vBat > 1.5f) gfx->printf("BAT:%d%%  A:Play", pct);
-                else gfx->print("USB PWR  A:Play");
-                redraw = false;
-            }
-
-            if (digitalRead(DOOM_PIN_BTN_UP) == LOW) {
-                sel = (sel + 5) % 6; toneBeep(600, 25); redraw = true; delay(160);
-            } else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) {
-                sel = (sel + 1) % 6; toneBeep(500, 25); redraw = true; delay(160);
-            } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
-                toneBeep(880, 50);
-                while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
-                gfx->fillScreen(0x0000);
-                return sel;
-            }
-            delay(15);
-        }
-    }
-
     static void drawHackIcon(Arduino_GFX* gfx, int idx, int cx, int cy, int scale, uint16_t col) {
         static const uint16_t icons[8][16] = {
             {0x07E0,0x1FF8,0x3FFC,0x7FFE,0x7FFE,0xFFFF,0xFFFF,0xE007,0xC003,0xC3C3,0xE7E7,0xFFFF,0x7DBE,0x3C3C,0x1FF8,0x07E0},
@@ -98,25 +50,6 @@ public:
                 disp.checkBatteryGuard();
                 uint32_t now = millis();
                 if (!redraw && now - lastHudMs >= 2000) {
-                    disp.drawMiniBatteryOnGfx(true);
-                    lastHudMs = now;
-                }
-                if (redraw) {
-                    auto* gfx = disp.getCanvas();
-                    gfx->fillScreen(0x0000);
-
-                    gfx->fillRect(0, 0, DOOM_PANEL_W, 14, 0x10A2);
-                    gfx->drawFastHLine(0, 14, DOOM_PANEL_W, 0x4208);
-                    gfx->setTextSize(1);
-                    gfx->setTextColor(0x07E0);
-                    gfx->setCursor(4, 3);
-                    gfx->print("ESP-DOOM");
-
-                    if (SD.cardType() != CARD_NONE) {
-                        gfx->setTextColor(0x05FF);
-                        gfx->setCursor(62, 3);
-                        gfx->print("[SD]");
-                    }
                     disp.drawMiniBatteryOnGfx(true);
                     lastHudMs = now;
                 }
