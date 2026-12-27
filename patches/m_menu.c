@@ -1627,7 +1627,8 @@ doom_boolean M_Responder (event_t* ev)
 	if (messageNeedsInput)
         {
             if (key != ' ' && key != KEY_ESCAPE
-             && key != key_menu_confirm && key != key_menu_abort)
+             && key != key_menu_confirm && key != key_menu_abort
+             && key != key_menu_forward && key != key_fire)
             {
                 return false;
             }
