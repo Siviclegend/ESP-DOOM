@@ -31,6 +31,23 @@ public:
         }
     }
 
+    static void drawMiniFracText(Arduino_GFX* gfx, int x, int y, const char* s, uint16_t col) {
+        static const struct { char c; uint8_t b[5]; } g[] = {
+            {'T',{7,2,2,2,2}}, {'U',{5,5,5,5,7}}, {'R',{6,5,6,5,5}},
+            {'E',{7,4,6,4,7}}, {'C',{7,4,4,4,7}}, {'O',{7,5,5,5,7}},
+            {'0',{7,5,5,5,7}}, {'2',{7,1,7,4,7}}, {'4',{5,5,7,1,1}},
+            {'7',{7,1,2,2,2}}, {'8',{7,5,7,5,7}}
+        };
+        for (int i = 0; s[i]; i++) {
+            const uint8_t* bm = nullptr;
+            for (const auto& item : g) if (item.c == s[i]) { bm = item.b; break; }
+            if (!bm) continue;
+            for (int r = 0; r < 5; r++)
+                for (int c = 0; c < 3; c++)
+                    if (bm[r] & (4 >> c)) gfx->drawPixel(x + i * 4 + c, y + r, col);
+        }
+    }
+
     static void runArcadeLoop(Display &disp) {
         setCpuFrequencyMhz(240);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
@@ -44,6 +61,7 @@ public:
         while (true) {
             int choice = -1;
             bool redraw = true;
+            bool headerDrawn = false;
             uint32_t lastHudMs = 0;
 
             while (choice < 0) {
@@ -55,21 +73,42 @@ public:
                 }
                 if (redraw) {
                     auto* gfx = disp.getCanvas();
-                    gfx->fillScreen(0x0000);
+                    if (!headerDrawn) {
+                        gfx->fillScreen(0x0000);
+                        gfx->fillRect(0, 0, DOOM_PANEL_W, 17, 0x10A2);
+                        gfx->drawFastHLine(0, 17, DOOM_PANEL_W, 0x4208);
+                        gfx->setTextSize(1);
+                        gfx->setTextColor(0x07E0);
+                        gfx->setCursor(4, 5);
+                        gfx->print("ESP-DOOM");
 
-                    gfx->fillRect(0, 0, DOOM_PANEL_W, 14, 0x10A2);
-                    gfx->drawFastHLine(0, 14, DOOM_PANEL_W, 0x4208);
-                    gfx->setTextSize(1);
-                    gfx->setTextColor(0x07E0);
-                    gfx->setCursor(4, 3);
-                    gfx->print("ESP-DOOM");
+                        Preferences sp;
+                        sp.begin("sys_cfg", true);
+                        uint8_t sId = sp.getUChar("spi_id", 1) % 3;
+                        sp.end();
+                        const char* topCodes[3] = {"TUR", "ECO", "UECO"};
+                        const char* botCodes[3] = {"80", "40", "27"};
+                        const char* tStr = topCodes[perfModeRef() % 3];
+                        const char* bStr = botCodes[sId];
+                        int topW = (int)strlen(tStr) * 4 - 1;
+                        int botW = (int)strlen(bStr) * 4 - 1;
+                        int lineW = (topW > botW ? topW : botW) + 2;
+                        int fx = 58;
 
-                    if (SD.cardType() != CARD_NONE) {
-                        gfx->setTextColor(0x05FF);
-                        gfx->setCursor(62, 3);
-                        gfx->print("[SD]");
+                        drawMiniFracText(gfx, fx + (lineW - topW) / 2, 2, tStr, 0xFFE0);
+                        gfx->drawFastHLine(fx, 8, lineW, 0xFFE0);
+                        drawMiniFracText(gfx, fx + (lineW - botW) / 2, 10, bStr, 0x07FF);
+
+                        if (SD.cardType() != CARD_NONE) {
+                            gfx->setTextColor(0x05FF);
+                            gfx->setCursor(84, 5);
+                            gfx->print("[SD]");
+                        }
+                        disp.drawMiniBatteryOnGfx(true);
+                        headerDrawn = true;
+                    } else {
+                        gfx->fillRect(0, 18, DOOM_PANEL_W, DOOM_PANEL_H - 18, 0x0000);
                     }
-                    disp.drawMiniBatteryOnGfx(true);
 
                     int prevIdx = (sel + COUNT - 1) % COUNT;
                     int nextIdx = (sel + 1) % COUNT;
