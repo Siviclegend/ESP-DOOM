@@ -276,6 +276,63 @@ public:
         return val;
     }
 
+    static int selectOptionPopup(Display &disp, const char* title, const char* const* items, int count, int curSel) {
+        auto* gfx = disp.getCanvas();
+        int sel = curSel % count;
+        bool redraw = true;
+        int boxW = 136;
+        int boxH = 26 + count * 16;
+        int boxX = (DOOM_PANEL_W - boxW) / 2;
+        int boxY = (DOOM_PANEL_H - boxH) / 2;
+
+        while (true) {
+            disp.checkBatteryGuard();
+            if (redraw) {
+                uint16_t acc = getThemeAccent();
+                uint16_t hdrBg = getThemeHeaderBg();
+                gfx->fillRect(boxX - 2, boxY - 2, boxW + 4, boxH + 4, 0x0000);
+                gfx->drawRect(boxX - 1, boxY - 1, boxW + 2, boxH + 2, acc);
+                gfx->fillRect(boxX, boxY, boxW, 14, hdrBg);
+                gfx->drawFastHLine(boxX, boxY + 14, boxW, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
+                gfx->setCursor(boxX + 6, boxY + 3);
+                gfx->print(title);
+
+                for (int i = 0; i < count; i++) {
+                    int iy = boxY + 18 + i * 16;
+                    if (i == sel) {
+                        gfx->fillRoundRect(boxX + 5, iy - 1, boxW - 10, 14, 3, acc);
+                        gfx->setTextColor(0x0000);
+                        gfx->setCursor(boxX + 9, iy + 2);
+                        gfx->print("> ");
+                        gfx->print(items[i]);
+                    } else {
+                        gfx->fillRect(boxX + 5, iy - 1, boxW - 10, 14, 0x0000);
+                        gfx->setTextColor(0xFFFF);
+                        gfx->setCursor(boxX + 11, iy + 2);
+                        gfx->print(items[i]);
+                    }
+                }
+                redraw = false;
+            }
+
+            if (digitalRead(DOOM_PIN_BTN_UP) == LOW) {
+                sel = (sel + count - 1) % count; toneBeep(620, 20); redraw = true; delay(140);
+            } else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) {
+                sel = (sel + 1) % count; toneBeep(520, 20); redraw = true; delay(140);
+            } else if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                toneBeep(400, 25);
+                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                return -1;
+            } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
+                toneBeep(960, 35);
+                while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
+                return sel;
+            }
+            delay(15);
+        }
+    }
+
     static void showSettingsMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
         Preferences p;
@@ -362,37 +419,39 @@ public:
             } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
                 if (sel == 0) {
-                    uint8_t& pm = perfModeRef(); pm = (pm + 1) % 3;
-                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("perf_m", pm); sp.end();
-                    setCpuFrequencyMhz(pm == 0 ? 240 : 80);
-                    toneBeep(980, 35); redraw = true;
+                    int picked = selectOptionPopup(disp, "SELECT PERF MODE", perfNames, 3, perfModeRef() % 3);
+                    if (picked >= 0) {
+                        uint8_t& pm = perfModeRef(); pm = (uint8_t)picked;
+                        Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("perf_m", pm); sp.end();
+                        setCpuFrequencyMhz(pm == 0 ? 240 : 80);
+                    }
+                    redraw = true;
                 } else if (sel == 1) {
-                    spiId = (spiId + 1) % 3;
-                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("spi_id", spiId); sp.end();
-                    toneBeep(1040, 60);
-                    gfx->fillScreen(0x0000);
-                    gfx->setTextColor(0x07E0); gfx->setCursor(16, 52);
-                    gfx->printf("SPI CLK: %s", spiNames[spiId]);
-                    gfx->setTextColor(0xFFFF); gfx->setCursor(28, 68);
-                    gfx->print("REBOOTING...");
-                    delay(700);
-                    ESP.restart();
+                    int picked = selectOptionPopup(disp, "SELECT SPI CLOCK", spiNames, 3, spiId);
+                    if (picked >= 0 && picked != spiId) {
+                        spiId = (uint8_t)picked;
+                        disp.setSpiClockMode(spiId);
+                    }
+                    redraw = true;
                 } else if (sel == 2) {
                     bool& sdOn = sdEnabledRef(); sdOn = !sdOn;
                     Preferences sp; sp.begin("sys_cfg", false); sp.putBool("sd_en", sdOn); sp.end();
                     toneBeep(940, 35); redraw = true;
                 } else if (sel == 3) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
                 else if (sel == 4) {
-                    scrId = (scrId + 1) % 4;
-                    Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("scr_id", scrId); sp.end();
-                    toneBeep(1040, 60);
-                    gfx->fillScreen(0x0000);
-                    gfx->setTextColor(0x07E0); gfx->setCursor(18, 52);
-                    gfx->printf("DISPLAY: %s", scrNames[scrId]);
-                    gfx->setTextColor(0xFFFF); gfx->setCursor(28, 68);
-                    gfx->print("REBOOTING...");
-                    delay(700);
-                    ESP.restart();
+                    int picked = selectOptionPopup(disp, "SELECT DISPLAY", scrNames, 4, scrId);
+                    if (picked >= 0 && picked != scrId) {
+                        scrId = (uint8_t)picked;
+                        Preferences sp; sp.begin("sys_cfg", false); sp.putUChar("scr_id", scrId); sp.end();
+                        gfx->fillScreen(0x0000);
+                        gfx->setTextColor(0x07E0); gfx->setCursor(18, 52);
+                        gfx->printf("DISPLAY: %s", scrNames[scrId]);
+                        gfx->setTextColor(0xFFFF); gfx->setCursor(28, 68);
+                        gfx->print("REBOOTING...");
+                        delay(600);
+                        ESP.restart();
+                    }
+                    redraw = true;
                 } else if (sel == 5) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
                 else if (sel == 6) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
                 else if (sel == 7) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }

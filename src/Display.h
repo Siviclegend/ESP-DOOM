@@ -892,6 +892,20 @@ public:
         _gfx->invertDisplay(inv);
     }
 
+    void setSpiClockMode(uint8_t spiId)
+    {
+        spiId %= 3;
+        Preferences p;
+        p.begin("sys_cfg", false);
+        p.putUChar("spi_id", spiId);
+        p.end();
+        uint32_t spiFreq = (spiId == 0) ? 80000000 : ((spiId == 1) ? 40000000 : 26666667);
+        if (_gfx) {
+            _gfx->begin(spiFreq);
+            applyDisplaySettings();
+        }
+    }
+
     void setRotationMode(uint8_t rot)
     {
         Preferences p;
