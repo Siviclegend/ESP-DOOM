@@ -127,7 +127,7 @@ public:
 
         drawFpsToBuffer(fps);
         drawBatToBuffer(batPct);
-        if (_scrMode == 0) _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+        if (_scrMode == 0) { delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
         else presentBuffer(_fb);
     }
 
