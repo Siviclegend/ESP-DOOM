@@ -649,11 +649,11 @@ public:
         float cosA = cosf(A), sinA = sinf(A);
         float cosB = cosf(B), sinB = sinf(B);
 
-        for (float theta = tStart; theta < tEnd; theta += 0.055f)
+        for (float theta = tStart; theta < tEnd; theta += 0.068f)
         {
             float costheta = cosf(theta), sintheta = sinf(theta);
             float furWave1 = sinf(theta * 14.0f + phase);
-            for (float phi = 0.0f; phi < 6.28318f; phi += 0.024f)
+            for (float phi = 0.0f; phi < 6.28318f; phi += 0.030f)
             {
                 float cosphi = cosf(phi), sinphi = sinf(phi);
                 // Процедурный рельеф "меха" + FPU нагрузка
@@ -722,7 +722,7 @@ public:
         job.exitFlag = false;
         job.worker = nullptr;
 
-        xTaskCreatePinnedToCore(core0FurmarkWorker, "fur_c0", 3072, &job, 2, &job.worker, 0);
+        xTaskCreatePinnedToCore(core0FurmarkWorker, "fur_c0", 3072, &job, 1, &job.worker, 0);
 
         const uint16_t ringPal[8] = {0x0015, 0x019F, 0x033F, 0x04DF, 0x067F, 0x07FF, 0x87FF, 0xFFFF};
         uint32_t frames = 0, totalFrames = 0, startMs = millis(), lastStatMs = startMs;
@@ -794,9 +794,9 @@ public:
                 }
             }
 
-            job.A += 0.08f;
-            job.B += 0.05f;
-            job.phase += 0.22f;
+            job.A += 0.08f; if (job.A >= 6.28318f) job.A -= 6.28318f;
+            job.B += 0.05f; if (job.B >= 6.28318f) job.B -= 6.28318f;
+            job.phase += 0.22f; if (job.phase >= 6.28318f) job.phase -= 6.28318f;
 
             frames++;
             totalFrames++;
