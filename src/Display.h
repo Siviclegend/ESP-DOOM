@@ -631,16 +631,76 @@ public:
         }
     }
 
-    static void core0BurnTask(void* param)
+    struct FurmarkJob {
+        uint16_t* fb;
+        float* zbuf;
+        float A, B, phase;
+        volatile bool done;
+        volatile bool exitFlag;
+        TaskHandle_t worker;
+    };
+
+    static void renderTorusHalf(uint16_t* fb, float* zbuf, float A, float B, float phase, float tStart, float tEnd)
     {
-        volatile bool* running = (volatile bool*)param;
-        volatile float acc = 1.0001f;
-        while (*running)
+        static const uint16_t furPal[16] = {
+            0x1800, 0x3000, 0x4800, 0x6000, 0x8000, 0xA000, 0xC000, 0xE800,
+            0xF8E0, 0xFA20, 0xFB80, 0xFCE0, 0xFE40, 0xFF60, 0xFFE8, 0xFFFF
+        };
+        float cosA = cosf(A), sinA = sinf(A);
+        float cosB = cosf(B), sinB = sinf(B);
+
+        for (float theta = tStart; theta < tEnd; theta += 0.055f)
         {
-            for (int i = 1; i < 4000; i++) {
-                acc = sinf(acc + i * 0.001f) * cosf(acc) + sqrtf((float)i);
+            float costheta = cosf(theta), sintheta = sinf(theta);
+            float furWave1 = sinf(theta * 14.0f + phase);
+            for (float phi = 0.0f; phi < 6.28318f; phi += 0.024f)
+            {
+                float cosphi = cosf(phi), sinphi = sinf(phi);
+                // Процедурный рельеф "меха" + FPU нагрузка
+                float fur = 0.08f * furWave1 * cosf(phi * 18.0f - phase * 1.3f);
+                float rTube = 1.0f + fur;
+                float circlex = 2.05f + rTube * costheta;
+                float circley = rTube * sintheta;
+
+                float x = circlex * (cosB * cosphi + sinA * sinB * sinphi) - circley * cosA * sinB;
+                float y = circlex * (sinB * cosphi - sinA * cosB * sinphi) + circley * cosA * cosB;
+                float z = 5.1f + cosA * circlex * sinphi + circley * sinA;
+                float ooz = 1.0f / z;
+
+                int xp = (int)(80.0f + 132.0f * ooz * x);
+                int yp = (int)(65.0f - 132.0f * ooz * y);
+
+                float L = cosphi * costheta * sinB - cosA * costheta * sinphi - sinA * sintheta +
+                          cosB * (cosA * sintheta - costheta * sinA * sinphi);
+
+                if (L > -0.15f && xp >= 0 && xp < 160 && yp >= 10 && yp < 118)
+                {
+                    int idx = yp * 160 + xp;
+                    if (ooz > zbuf[idx])
+                    {
+                        zbuf[idx] = ooz;
+                        float diff = (L > 0.0f) ? L : 0.0f;
+                        float spec = diff * diff * diff * diff; // Блик по Фонгу (L^4)
+                        float shade = diff * 0.78f + spec * 0.65f + (fur * 2.2f);
+                        int lum = (int)(shade * 12.0f);
+                        if (lum < 0) lum = 0;
+                        if (lum > 15) lum = 15;
+                        fb[idx] = furPal[lum];
+                    }
+                }
             }
-            vTaskDelay(1);
+        }
+    }
+
+    static void core0FurmarkWorker(void* param)
+    {
+        FurmarkJob* job = (FurmarkJob*)param;
+        while (true)
+        {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            if (job->exitFlag) break;
+            renderTorusHalf(job->fb, job->zbuf, job->A, job->B, job->phase, 0.0f, 3.14159f);
+            job->done = true;
         }
         vTaskDelete(NULL);
     }
@@ -652,19 +712,23 @@ public:
         float* zbuf = (float*)malloc(160 * 128 * sizeof(float));
         if (!zbuf) return;
 
-        // Запускаем 100% стресс-нагрузку на ВТОРОМ ядре (Core 0)!
-        volatile bool burnRunning = true;
-        xTaskCreatePinnedToCore(core0BurnTask, "c0burn", 2048, (void*)&burnRunning, 1, NULL, 0);
+        FurmarkJob job;
+        job.fb = _fb;
+        job.zbuf = zbuf;
+        job.A = 0.0f;
+        job.B = 0.0f;
+        job.phase = 0.0f;
+        job.done = true;
+        job.exitFlag = false;
+        job.worker = nullptr;
 
-        float A = 0.0f, B = 0.0f;
-        const uint16_t furPal[12] = {
-            0x2000, 0x4000, 0x6000, 0x8800, 0xB800, 0xE800,
-            0xF940, 0xFB20, 0xFD00, 0xFEE0, 0xFFE0, 0xFFFF
-        };
+        xTaskCreatePinnedToCore(core0FurmarkWorker, "fur_c0", 3072, &job, 2, &job.worker, 0);
 
-        uint32_t frames = 0, lastStatMs = millis();
-        int curFps = 0;
+        const uint16_t ringPal[8] = {0x0015, 0x019F, 0x033F, 0x04DF, 0x067F, 0x07FF, 0x87FF, 0xFFFF};
+        uint32_t frames = 0, totalFrames = 0, startMs = millis(), lastStatMs = startMs;
+        int curFps = 0, avgFps = 0;
         float smoothTemp = temperatureRead();
+        float maxTemp = smoothTemp;
         float curBat = 0.0f;
         {
             uint32_t s = 0;
@@ -672,16 +736,17 @@ public:
             curBat = (s / 8.0f) * 2.039f / 1000.0f;
         }
 
-        char topStr[32];
-        char botStr[36];
-        snprintf(topStr, sizeof(topStr), "FURMARK 2-CORE  -- FPS");
-        if (curBat > 1.5f) snprintf(botStr, sizeof(botStr), "T:%.1fC BAT:%.2fV B:EX", smoothTemp, curBat);
-        else snprintf(botStr, sizeof(botStr), "T:%.1fC USB PWR   B:EX", smoothTemp);
+        char topStr[36];
+        char botStr[40];
+        snprintf(topStr, sizeof(topStr), "FURMARK EX  --FPS AVG:--");
+        if (curBat > 1.5f) snprintf(botStr, sizeof(botStr), "T:%.1fC MX:%.1fC %.2fV", smoothTemp, maxTemp, curBat);
+        else snprintf(botStr, sizeof(botStr), "T:%.1fC MX:%.1fC USB B:EX", smoothTemp, maxTemp);
 
         while (true)
         {
             if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
-                burnRunning = false;
+                job.exitFlag = true;
+                if (job.worker) xTaskNotifyGive(job.worker);
                 while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(15);
                 delay(150);
                 free(zbuf);
@@ -692,74 +757,77 @@ public:
             memset(_fb, 0, DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
             for (int i = 0; i < 160 * 128; i++) zbuf[i] = 0.0f;
 
-            float cosA = cosf(A), sinA = sinf(A);
-            float cosB = cosf(B), sinB = sinf(B);
+            // Запускаем Core 0 на первую половину бублика, Core 1 считает вторую половину параллельно!
+            job.done = false;
+            if (job.worker) xTaskNotifyGive(job.worker);
+            renderTorusHalf(_fb, zbuf, job.A, job.B, job.phase, 3.14159f, 6.28318f);
+            while (!job.done) { taskYIELD(); }
 
-            // Повышенная плотность полигонов бублика для 100% загрузки Core 1
-            for (float theta = 0.0f; theta < 6.283f; theta += 0.08f)
+            // Вращающееся плазменное кольцо-сателлит вокруг бублика (с Z-буфером)
+            float rA = -job.B * 1.4f, rB = job.A * 1.2f;
+            float crA = cosf(rA), srA = sinf(rA), crB = cosf(rB), srB = sinf(rB);
+            for (float a = 0.0f; a < 6.28318f; a += 0.018f)
             {
-                float costheta = cosf(theta), sintheta = sinf(theta);
-                for (float phi = 0.0f; phi < 6.283f; phi += 0.03f)
+                float pulse = 3.35f + 0.14f * sinf(a * 12.0f + job.phase * 2.0f);
+                float rx0 = pulse * cosf(a);
+                float ry0 = pulse * sinf(a);
+                float rz0 = 0.12f * cosf(a * 6.0f - job.phase);
+
+                float x = rx0 * crB - rz0 * srB;
+                float y1 = ry0 * crA - (rx0 * srB + rz0 * crB) * srA;
+                float z = 5.1f + ry0 * srA + (rx0 * srB + rz0 * crB) * crA;
+                float ooz = 1.0f / z;
+
+                int xp = (int)(80.0f + 132.0f * ooz * x);
+                int yp = (int)(65.0f - 132.0f * ooz * y1);
+                if (xp >= 0 && xp < 160 && yp >= 10 && yp < 118)
                 {
-                    float cosphi = cosf(phi), sinphi = sinf(phi);
-                    float circlex = 2.0f + costheta;
-                    float circley = sintheta;
-
-                    float x = circlex * (cosB * cosphi + sinA * sinB * sinphi) - circley * cosA * sinB;
-                    float y = circlex * (sinB * cosphi - sinA * cosB * sinphi) + circley * cosA * cosB;
-                    float z = 5.0f + cosA * circlex * sinphi + circley * sinA;
-                    float ooz = 1.0f / z;
-
-                    int xp = (int)(80.0f + 135.0f * ooz * x);
-                    int yp = (int)(66.0f - 135.0f * ooz * y);
-
-                    float L = cosphi * costheta * sinB - cosA * costheta * sinphi - sinA * sintheta + cosB * (cosA * sintheta - costheta * sinA * sinphi);
-                    if (L > 0.0f && xp >= 0 && xp < 160 && yp >= 0 && yp < 128)
+                    int idx = yp * 160 + xp;
+                    if (ooz > zbuf[idx])
                     {
-                        int idx = yp * 160 + xp;
-                        if (ooz > zbuf[idx])
-                        {
-                            zbuf[idx] = ooz;
-                            int lum = (int)(L * 8.0f);
-                            if (lum < 0) lum = 0;
-                            if (lum > 11) lum = 11;
-                            _fb[idx] = furPal[lum];
-                        }
+                        zbuf[idx] = ooz;
+                        int ci = (int)((sinf(a * 4.0f + job.phase * 3.0f) + 1.0f) * 3.9f);
+                        if (ci < 0) ci = 0;
+                        if (ci > 7) ci = 7;
+                        _fb[idx] = ringPal[ci];
                     }
                 }
             }
 
-            A += 0.09f;
-            B += 0.05f;
+            job.A += 0.08f;
+            job.B += 0.05f;
+            job.phase += 0.22f;
 
             frames++;
+            totalFrames++;
             uint32_t now = millis();
             if (now - lastStatMs >= 1000)
             {
                 curFps = frames;
                 frames = 0;
                 lastStatMs = now;
+                uint32_t el = (now - startMs) / 1000;
+                avgFps = (el > 0) ? (int)(totalFrames / el) : curFps;
 
-                // Сглаживание температуры по 8 замерам, чтобы цифры не прыгали
                 float tSum = 0.0f;
                 for (int k = 0; k < 8; k++) tSum += temperatureRead();
                 smoothTemp = smoothTemp * 0.6f + (tSum / 8.0f) * 0.4f;
+                if (smoothTemp > maxTemp) maxTemp = smoothTemp;
 
                 uint32_t s = 0;
                 for (int k = 0; k < 8; k++) s += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
                 curBat = (s / 8.0f) * 2.039f / 1000.0f;
                 checkBatteryGuard();
 
-                snprintf(topStr, sizeof(topStr), "FURMARK 2-CORE  %d FPS", curFps);
-                if (curBat > 1.5f) snprintf(botStr, sizeof(botStr), "T:%.1fC BAT:%.2fV B:EX", smoothTemp, curBat);
-                else snprintf(botStr, sizeof(botStr), "T:%.1fC USB PWR   B:EX", smoothTemp);
+                snprintf(topStr, sizeof(topStr), "FURMARK EX %2dFPS AVG:%2d", curFps, avgFps);
+                if (curBat > 1.5f) snprintf(botStr, sizeof(botStr), "T:%.1fC MX:%.1fC %.2fV", smoothTemp, maxTemp, curBat);
+                else snprintf(botStr, sizeof(botStr), "T:%.1fC MX:%.1fC USB B:EX", smoothTemp, maxTemp);
             }
 
-            // Рисуем HUD прямо в буфер _fb ДО отправки на экран — 0% мигания!
-            drawStrToFb(3, 3, topStr, 0x07E0);
-            drawStrToFb(3, 120, botStr, 0xFFE0);
+            drawStrToFb(3, 2, topStr, 0x07E0);
+            drawStrToFb(3, 121, botStr, 0xFFE0);
 
-            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
         }
     }
 
