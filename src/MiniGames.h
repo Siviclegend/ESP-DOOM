@@ -283,7 +283,7 @@ public:
         uint8_t rot = p.getUChar("rot", 1);
         bool inv = p.getBool("inv", false);
         uint8_t scrId = p.getUChar("scr_id", 0) % 4;
-        uint8_t spiId = p.getUChar("spi_id", 0) % 3;
+        uint8_t spiId = p.getUChar("spi_id", 1) % 3;
         p.end();
 
         const char* scrNames[4] = {"160x128", "128x128", "240x240", "320x240"};

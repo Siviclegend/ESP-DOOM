@@ -56,7 +56,7 @@ public:
         Preferences sp;
         sp.begin("sys_cfg", true);
         _scrMode = sp.getUChar("scr_id", 0) % 4;
-        uint8_t spiId = sp.getUChar("spi_id", 0) % 3;
+        uint8_t spiId = sp.getUChar("spi_id", 1) % 3;
         sp.end();
         uint32_t spiFreq = (spiId == 0) ? 80000000 : ((spiId == 1) ? 40000000 : 26666667);
 
