@@ -490,7 +490,7 @@ public:
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
                 if (sel == 0) {
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
-                    setCpuFrequencyMhz(240);
+                    setCpuFrequencyMhz(perfModeRef() == 0 ? 240 : 80);
                     disp.runFpsBenchmark(true);
                     setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
@@ -502,7 +502,7 @@ public:
                     redraw = true;
                 } else if (sel == 2) {
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
-                    setCpuFrequencyMhz(240);
+                    setCpuFrequencyMhz(perfModeRef() == 0 ? 240 : 80);
                     disp.runFurmarkTest();
                     setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }

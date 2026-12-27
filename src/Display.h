@@ -970,7 +970,8 @@ public:
         p.putUChar("spi_id", spiId);
         p.end();
         uint32_t spiFreq = (spiId == 0) ? 80000000 : ((spiId == 1) ? 40000000 : 26666667);
-        if (_gfx) {
+        if (_bus && _gfx) {
+            _bus->begin(spiFreq);
             _gfx->begin(spiFreq);
             applyDisplaySettings();
         }
