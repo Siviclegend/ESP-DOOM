@@ -48,6 +48,20 @@ public:
         }
     }
 
+    static void updateDynamicIdleCpu(bool anyBtnPressed, uint32_t& lastActiveMs, bool& isIdle40) {
+        uint32_t now = millis();
+        if (anyBtnPressed) {
+            lastActiveMs = now;
+            if (isIdle40) {
+                setCpuFrequencyMhz(240);
+                isIdle40 = false;
+            }
+        } else if (!isIdle40 && (now - lastActiveMs >= 5000)) {
+            setCpuFrequencyMhz(40);
+            isIdle40 = true;
+        }
+    }
+
     static void runArcadeLoop(Display &disp) {
         setCpuFrequencyMhz(240);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
@@ -63,6 +77,8 @@ public:
             bool redraw = true;
             bool headerDrawn = false;
             uint32_t lastHudMs = 0;
+            uint32_t lastActiveMs = millis();
+            bool isIdle40 = false;
 
             while (choice < 0) {
                 disp.checkBatteryGuard();
@@ -151,6 +167,12 @@ public:
                     redraw = false;
                     lastHudMs = now;
                 }
+
+                bool anyBtn = (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW ||
+                               digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_DOWN) == LOW ||
+                               digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_B) == LOW ||
+                               digitalRead(DOOM_PIN_BTN_START) == LOW || digitalRead(DOOM_PIN_BTN_SELECT) == LOW);
+                updateDynamicIdleCpu(anyBtn, lastActiveMs, isIdle40);
 
                 if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW) {
                     sel = (sel + COUNT - 1) % COUNT;
