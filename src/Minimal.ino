@@ -12,7 +12,6 @@
 
 extern "C" {
 #include <doomgeneric_fs.h>
-extern volatile int g_doomQuitRequested;
 }
 
 class TimerPwmAudioOutput : public IDoomPCMOutput {
@@ -92,6 +91,8 @@ void setup() {
     } else if (digitalRead(DOOM_PIN_BTN_A) == LOW) {
         display.runHardwareTest();
     }
+    display.showBootSplash(DOOM_PIN_AUDIO);
+    MiniGames::runArcadeLoop(display);
     if (!LittleFS.begin(true)) { while (true) delay(1000); }
     LittleFS.mkdir("/savegame");
 
@@ -99,12 +100,9 @@ void setup() {
     if (MiniGames::sdEnabledRef()) {
         static SPIClass sdSPI(HSPI);
         sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
+        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000);
         if (sdOk) SD.mkdir("/savegame");
     }
-
-    display.showBootSplash(DOOM_PIN_AUDIO);
-    MiniGames::runArcadeLoop(display);
 
     DG_Display = &display;
     DG_Input = &input;
@@ -119,11 +117,4 @@ void setup() {
 
 void loop() {
     DoomGlue_Tick();
-    if (g_doomQuitRequested) {
-        g_doomQuitRequested = 0;
-        DoomGlue_Shutdown();
-        audio.end();
-        delay(100);
-        ESP.restart();
-    }
 }
