@@ -280,8 +280,8 @@ public:
         auto* gfx = disp.getCanvas();
         int sel = curSel % count;
         bool redraw = true;
-        int boxW = 136;
-        int boxH = 26 + count * 16;
+        int boxW = 152;
+        int boxH = 20 + count * 15;
         int boxX = (DOOM_PANEL_W - boxW) / 2;
         int boxY = (DOOM_PANEL_H - boxH) / 2;
 
@@ -292,24 +292,24 @@ public:
                 uint16_t hdrBg = getThemeHeaderBg();
                 gfx->fillRect(boxX - 2, boxY - 2, boxW + 4, boxH + 4, 0x0000);
                 gfx->drawRect(boxX - 1, boxY - 1, boxW + 2, boxH + 2, acc);
-                gfx->fillRect(boxX, boxY, boxW, 14, hdrBg);
-                gfx->drawFastHLine(boxX, boxY + 14, boxW, acc);
+                gfx->fillRect(boxX, boxY, boxW, 13, hdrBg);
+                gfx->drawFastHLine(boxX, boxY + 13, boxW, acc);
                 gfx->setTextColor(acc); gfx->setTextSize(1);
-                gfx->setCursor(boxX + 6, boxY + 3);
+                gfx->setCursor(boxX + 5, boxY + 3);
                 gfx->print(title);
 
                 for (int i = 0; i < count; i++) {
-                    int iy = boxY + 18 + i * 16;
+                    int iy = boxY + 17 + i * 15;
                     if (i == sel) {
-                        gfx->fillRoundRect(boxX + 5, iy - 1, boxW - 10, 14, 3, acc);
+                        gfx->fillRoundRect(boxX + 4, iy - 1, boxW - 8, 13, 3, acc);
                         gfx->setTextColor(0x0000);
-                        gfx->setCursor(boxX + 9, iy + 2);
-                        gfx->print("> ");
+                        gfx->setCursor(boxX + 7, iy + 2);
+                        gfx->print(">");
                         gfx->print(items[i]);
                     } else {
-                        gfx->fillRect(boxX + 5, iy - 1, boxW - 10, 14, 0x0000);
+                        gfx->fillRect(boxX + 4, iy - 1, boxW - 8, 13, 0x0000);
                         gfx->setTextColor(0xFFFF);
-                        gfx->setCursor(boxX + 11, iy + 2);
+                        gfx->setCursor(boxX + 13, iy + 2);
                         gfx->print(items[i]);
                     }
                 }
