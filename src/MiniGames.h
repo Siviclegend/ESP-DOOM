@@ -48,17 +48,73 @@ public:
         }
     }
 
-    static void updateDynamicIdleCpu(bool anyBtnPressed, uint32_t& lastActiveMs, bool& isIdle40) {
-        uint32_t now = millis();
-        if (anyBtnPressed) {
-            lastActiveMs = now;
-            if (isIdle40) {
-                setCpuFrequencyMhz(240);
-                isIdle40 = false;
+    static uint8_t& sleepModeRef() {
+        static bool init = false;
+        static uint8_t val = 1; // 0:OFF, 1:10s, 2:15s, 3:20s, 4:25s, 5:30s
+        if (!init) {
+            Preferences p;
+            p.begin("sys_cfg", true);
+            val = p.getUChar("slp_id", 1) % 6;
+            p.end();
+            init = true;
+        }
+        return val;
+    }
+
+    static uint32_t getSleepTimeoutMs() {
+        static const uint32_t ms[6] = {0, 10000, 15000, 20000, 25000, 30000};
+        return ms[sleepModeRef() % 6];
+    }
+
+    static bool isAnyButtonHeld() {
+        return (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW ||
+                digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_DOWN) == LOW ||
+                digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_B) == LOW ||
+                digitalRead(DOOM_PIN_BTN_START) == LOW || digitalRead(DOOM_PIN_BTN_SELECT) == LOW);
+    }
+
+    static void runIdleScreensaver(Display &disp) {
+        auto* gfx = disp.getCanvas();
+        const uint16_t cols[6] = {0x07E0, 0x07FF, 0xFFE0, 0xF800, 0xF81F, 0xFD20};
+        int ci = 0;
+        int bx = 24, by = 36, vx = 2, vy = 1;
+        const int bw = 66, bh = 32;
+        int prevX = bx, prevY = by;
+
+        setCpuFrequencyMhz(80);
+        gfx->fillScreen(0x0000);
+        while (true) {
+            disp.checkBatteryGuard();
+            if (isAnyButtonHeld()) {
+                delay(20);
+                if (isAnyButtonHeld()) {
+                    setCpuFrequencyMhz(240);
+                    while (isAnyButtonHeld()) delay(15);
+                    delay(80);
+                    return;
+                }
             }
-        } else if (!isIdle40 && (now - lastActiveMs >= 5000)) {
-            setCpuFrequencyMhz(40);
-            isIdle40 = true;
+
+            gfx->fillRect(prevX, prevY, bw, bh, 0x0000);
+            bx += vx; by += vy;
+            bool bounced = false;
+            if (bx <= 1 || bx + bw >= DOOM_PANEL_W - 1) { vx = -vx; bounced = true; }
+            if (by <= 1 || by + bh >= DOOM_PANEL_H - 1) { vy = -vy; bounced = true; }
+            if (bounced) ci = (ci + 1) % 6;
+
+            uint16_t c = cols[ci];
+            gfx->drawRoundRect(bx, by, bw, bh, 5, c);
+            gfx->setTextSize(2);
+            gfx->setTextColor(c);
+            gfx->setCursor(bx + 15, by + 4);
+            gfx->print("X99");
+            gfx->setTextSize(1);
+            gfx->setTextColor(0x9CD3);
+            gfx->setCursor(bx + 9, by + 21);
+            gfx->print("80MHz ECO");
+
+            prevX = bx; prevY = by;
+            delay(45);
         }
     }
 
@@ -78,7 +134,6 @@ public:
             bool headerDrawn = false;
             uint32_t lastHudMs = 0;
             uint32_t lastActiveMs = millis();
-            bool isIdle40 = false;
 
             while (choice < 0) {
                 disp.checkBatteryGuard();
@@ -168,11 +223,18 @@ public:
                     lastHudMs = now;
                 }
 
-                bool anyBtn = (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW ||
-                               digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_DOWN) == LOW ||
-                               digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_B) == LOW ||
-                               digitalRead(DOOM_PIN_BTN_START) == LOW || digitalRead(DOOM_PIN_BTN_SELECT) == LOW);
-                updateDynamicIdleCpu(anyBtn, lastActiveMs, isIdle40);
+                if (isAnyButtonHeld()) {
+                    lastActiveMs = now;
+                } else {
+                    uint32_t slpMs = getSleepTimeoutMs();
+                    if (slpMs > 0 && (now - lastActiveMs >= slpMs)) {
+                        runIdleScreensaver(disp);
+                        lastActiveMs = millis();
+                        headerDrawn = false;
+                        redraw = true;
+                        continue;
+                    }
+                }
 
                 if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW) {
                     sel = (sel + COUNT - 1) % COUNT;
