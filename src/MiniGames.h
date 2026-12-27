@@ -829,8 +829,10 @@ private:
                     if ((mask & (0x8000 >> (r * 4 + c))) && curY + r >= 0)
                         fbFillRect(fb, (curX + c) * SZ, (curY + r) * SZ, SZ - 1, SZ - 1, colors[curType + 1]);
 
+            static uint16_t tetrisPack[60 * 120];
             for (int y = 0; y < H * SZ; y++)
-                gfx->draw16bitRGBBitmap(ox, oy + y, fb + y * DOOM_PANEL_W, W * SZ, 1);
+                memcpy(tetrisPack + y * (W * SZ), fb + y * DOOM_PANEL_W, (W * SZ) * sizeof(uint16_t));
+            gfx->draw16bitRGBBitmap(ox, oy, tetrisPack, W * SZ, H * SZ);
 
             if (score != lastScore) {
                 gfx->fillRect(94, 40, 62, 24, 0x0000);
@@ -889,8 +891,10 @@ private:
             for (int i = 0; i < len; i++)
                 fbFillRect(fb, sx[i] * SZ, sy[i] * SZ, SZ - 1, SZ - 1, i == 0 ? 0xFFE0 : 0x07E0);
 
+            static uint16_t snakePack[156 * 108];
             for (int y = 0; y < GH * SZ; y++)
-                gfx->draw16bitRGBBitmap(ox, oy + y, fb + y * DOOM_PANEL_W, GW * SZ, 1);
+                memcpy(snakePack + y * (GW * SZ), fb + y * DOOM_PANEL_W, (GW * SZ) * sizeof(uint16_t));
+            gfx->draw16bitRGBBitmap(ox, oy, snakePack, GW * SZ, GH * SZ);
 
             if (score != lastScore) {
                 gfx->fillRect(22, 4, 90, 10, 0x0000);
