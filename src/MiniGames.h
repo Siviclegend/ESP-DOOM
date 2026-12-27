@@ -455,7 +455,7 @@ public:
                 } else if (sel == 5) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
                 else if (sel == 6) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
                 else if (sel == 7) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
-                else if (sel == 8) { Preferences gp; gp.begin("arcade_hi", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                else if (sel == 8) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);
@@ -649,7 +649,7 @@ private:
 
         uint32_t lastMoveMs = 0;
         while (true) {
-            if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }
+            if (checkExit(disp)) { if (best > loadBest("racer")) saveBest("racer", best); while (checkExit(disp)) delay(10); return; }
             uint32_t now = millis();
             if (now - lastMoveMs > 120) {
                 if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW && playerLane > 0) { playerLane--; lastMoveMs = now; }
@@ -780,7 +780,7 @@ private:
         gfx->setCursor(94, 96); gfx->print("SEL+ST:EX");
 
         while (true) {
-            if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }
+            if (checkExit(disp)) { if (score > best) best = score; if (best > loadBest("tetris")) saveBest("tetris", best); while (checkExit(disp)) delay(10); return; }
             uint32_t now = millis();
             if (now - lastInput > 110) {
                 if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW && !collides(curX - 1, curY, curRot)) { curX--; lastInput = now; }
@@ -860,7 +860,7 @@ private:
         gfx->setTextColor(0xBDF7); gfx->setCursor(110, 4); gfx->print("SEL+ST");
 
         while (true) {
-            if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }
+            if (checkExit(disp)) { if (score > best) best = score; if (best > loadBest("snake")) saveBest("snake", best); while (checkExit(disp)) delay(10); return; }
             if (digitalRead(DOOM_PIN_BTN_UP) == LOW && dy == 0) { dx = 0; dy = -1; }
             else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW && dy == 0) { dx = 0; dy = 1; }
             else if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW && dx == 0) { dx = -1; dy = 0; }
@@ -934,7 +934,7 @@ private:
         disp.drawMiniBatteryOnGfx(true);
 
         while (true) {
-            if (checkExit(disp)) { while (checkExit(disp)) delay(10); return; }
+            if (checkExit(disp)) { if (score > best) best = score; if (best > loadBest("arkanoid")) saveBest("arkanoid", best); while (checkExit(disp)) delay(10); return; }
 
             if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW && padX > 2) padX -= 3;
             if (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW && padX < DOOM_PANEL_W - padW - 2) padX += 3;
