@@ -131,7 +131,7 @@ public:
         else presentBuffer(_fb);
     }
 
-    void runFpsBenchmark(bool returnToMenu = false)
+    void IRAM_ATTR runFpsBenchmark(bool returnToMenu = false)
     {
         if (!_gfx || !_fb) return;
 
@@ -162,15 +162,17 @@ public:
 
         while (millis() - startMs < 5000)
         {
-            uint16_t baseCol = (uint16_t)((totalFrames * 7) & 0xFFFF);
+            uint32_t* fb32 = (uint32_t*)_fb;
+            uint32_t base32 = ((uint32_t)((totalFrames * 7) & 0xFFFF) * 0x00010001UL) ^ 0x00020000UL;
             for (int y = 0; y < DOOM_PANEL_H; y++)
             {
-                uint16_t rowCol = baseCol ^ (y << 5);
-                for (int x = 0; x < DOOM_PANEL_W; x++)
-                    _fb[y * DOOM_PANEL_W + x] = rowCol + (x << 1);
+                uint32_t row32 = base32 ^ ((uint32_t)(y << 5) * 0x00010001UL);
+                uint32_t* line = fb32 + y * (DOOM_PANEL_W >> 1);
+                for (int x2 = 0; x2 < (DOOM_PANEL_W >> 1); x2++)
+                    line[x2] = row32 + (x2 * 0x00040004UL);
             }
 
-            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             totalFrames++;
             secFrames++;
 
