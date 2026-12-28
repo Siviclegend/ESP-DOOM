@@ -36,7 +36,8 @@ public:
             {'T',{7,2,2,2,2}}, {'U',{5,5,5,5,7}}, {'R',{6,5,6,5,5}},
             {'E',{7,4,6,4,7}}, {'C',{7,4,4,4,7}}, {'O',{7,5,5,5,7}},
             {'0',{7,5,5,5,7}}, {'2',{7,1,7,4,7}}, {'4',{5,5,7,1,1}},
-            {'7',{7,1,2,2,2}}, {'8',{7,5,7,5,7}}
+            {'7',{7,1,2,2,2}}, {'8',{7,5,7,5,7}},
+            {'S',{7,4,7,1,7}}, {'D',{6,5,5,5,6}}
         };
         for (int i = 0; s[i]; i++) {
             const uint8_t* bm = nullptr;
@@ -171,9 +172,8 @@ public:
                         drawMiniFracText(gfx, fx + (lineW - botW) / 2, 10, bStr, 0x07FF);
 
                         if (SD.cardType() != CARD_NONE) {
-                            gfx->setTextColor(0x05FF);
-                            gfx->setCursor(84, 5);
-                            gfx->print("[SD]");
+                            gfx->drawRoundRect(84, 4, 11, 9, 2, 0x05FF);
+                            drawMiniFracText(gfx, 86, 6, "SD", 0x05FF);
                         }
                         disp.drawMiniBatteryOnGfx(true);
                         headerDrawn = true;

@@ -91,28 +91,44 @@ void setup() {
     } else if (digitalRead(DOOM_PIN_BTN_A) == LOW) {
         display.runHardwareTest();
     }
-    display.showBootSplash(DOOM_PIN_AUDIO);
-    MiniGames::runArcadeLoop(display);
     if (!LittleFS.begin(true)) { while (true) delay(1000); }
     LittleFS.mkdir("/savegame");
 
     bool sdOk = false;
+    static SPIClass sdSPI(FSPI);
     if (MiniGames::sdEnabledRef()) {
-        static SPIClass sdSPI(HSPI);
         sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000);
+        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
         if (sdOk) SD.mkdir("/savegame");
     }
 
-    DG_Display = &display;
-    DG_Input = &input;
-    DG_PCM = &audio;
-    display.getCanvas()->fillScreen(0x0000);
+    display.showBootSplash(DOOM_PIN_AUDIO);
 
-    bool useSd = false;
-    static String chosenWad = display.selectWadMenu(LittleFS, sdOk ? &SD : nullptr, useSd);
-    DG_FS = useSd ? (fs::FS*)&SD : (fs::FS*)&LittleFS;
-    DoomGlue_Begin(chosenWad.c_str());
+    static String chosenWad;
+    while (true) {
+        MiniGames::runArcadeLoop(display);
+
+        if (MiniGames::sdEnabledRef() && !sdOk) {
+            sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
+            sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
+            if (sdOk) SD.mkdir("/savegame");
+        } else if (!MiniGames::sdEnabledRef() && sdOk) {
+            SD.end();
+            sdOk = false;
+        }
+
+        bool useSd = false;
+        chosenWad = display.selectWadMenu(LittleFS, sdOk ? &SD : nullptr, useSd);
+        if (chosenWad.length() > 0) {
+            DG_Display = &display;
+            DG_Input = &input;
+            DG_PCM = &audio;
+            display.getCanvas()->fillScreen(0x0000);
+            DG_FS = useSd ? (fs::FS*)&SD : (fs::FS*)&LittleFS;
+            DoomGlue_Begin(chosenWad.c_str());
+            break;
+        }
+    }
 }
 
 void loop() {
