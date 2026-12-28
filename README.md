@@ -107,3 +107,18 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
    pio run -t upload
    pio run -t uploadfs
    ```
+
+---
+
+## 🆕 Changelog (v0.6-beta — v0.7-beta)
+
+### v0.7-beta — PWAD Mod Loader & Weapon Cycling
+- **PWAD Mod Support (`-file`):** Automatic `IWAD` / `PWAD` header detection in `SELECT WAD` — custom mods and expansions (`chex2.wad`, `SIGIL.wad`, etc.) appear with a `PW:` badge.
+- **Two-Step `BASE IWAD` Picker:** Selecting a `PW:` mod opens a filtered `BASE IWAD` selector (`chex.wad`, `doom.wad`, `doom2.wad`) with `B` button back navigation.
+- **`SELECT` Weapon Cycle & `START` Menu:** `SELECT` cycles through weapon slots `1`–`7` per press; `START` toggles the pause menu and confirms selections.
+- **Restored 133 FPS DMA Framebuffer:** Re-enabled `MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL` framebuffer allocation (`4.67 MB/s` SPI bus throughput).
+
+### v0.6-beta — Dual-Bus SPI & Full Commercial IWAD Streaming
+- **Dual-Bus SPI (`HSPI` + `FSPI`):** Display runs exclusively on `HSPI` (`80 MHz OC`), while MicroSD uses `FSPI` (`20–40 MHz`), eliminating bus contention during SD reads.
+- **Scrollable WAD Selector:** Theme-matched UI cards with scrollbar, file size display (`SD:` / `IN:` in MB), and `B` button exit to launcher.
+- **Direct SD Streaming & 16MB Flash Layout:** Verified streaming for `DOOM.WAD`, `DOOM2.WAD`, `PLUTONIA.WAD`, `TNT.WAD` (12–15+ MB) with `3 MB` `app0` (`0x300000`) and `5 MB` `LittleFS` (`0x500000` at `0x310000`).
