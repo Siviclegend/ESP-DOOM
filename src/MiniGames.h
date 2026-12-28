@@ -82,6 +82,7 @@ public:
         const int bw = 66, bh = 32;
         int prevX = bx, prevY = by;
 
+        disp.setSleepDim(true);
         setCpuFrequencyMhz(80);
         gfx->fillScreen(0x0000);
         while (true) {
@@ -90,6 +91,7 @@ public:
                 delay(20);
                 if (isAnyButtonHeld()) {
                     setCpuFrequencyMhz(240);
+                    disp.setSleepDim(false);
                     while (isAnyButtonHeld()) delay(15);
                     delay(80);
                     return;
@@ -405,7 +407,7 @@ public:
         const char* sleepNames[6] = {"OFF", "10s", "15s", "20s", "25s", "30s"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 11;
+        const int SET_COUNT = 12;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -423,18 +425,20 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[11][26];
+                char rows[12][26];
                 snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
                 snprintf(rows[1], 26, "SLEEP    : %s", sleepNames[sleepModeRef() % 6]);
+                static const char* blNames[5] = {"20% (NIGHT)", "40% (LOW)", "60% (MED)", "80% (HIGH)", "100% (MAX)"};
                 snprintf(rows[2], 26, "SPI CLK  : %s", spiNames[spiId]);
-                snprintf(rows[3], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
-                snprintf(rows[4], 26, "THEME    : %s", getThemeName());
-                snprintf(rows[5], 26, "DISPLAY  : %s", scrNames[scrId]);
-                snprintf(rows[6], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[7], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[8], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[9], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[10], 26, "BACK");
+                snprintf(rows[3], 26, "BRIGHT   : %s", blNames[disp.getBacklightId() % 5]);
+                snprintf(rows[4], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
+                snprintf(rows[5], 26, "THEME    : %s", getThemeName());
+                snprintf(rows[6], 26, "DISPLAY  : %s", scrNames[scrId]);
+                snprintf(rows[7], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[8], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[9], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[10], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[11], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -499,11 +503,16 @@ public:
                     }
                     redraw = true;
                 } else if (sel == 3) {
+                    static const char* blNames[5] = {"20% (NIGHT)", "40% (LOW)", "60% (MED)", "80% (HIGH)", "100% (MAX)"};
+                    int picked = selectOptionPopup(disp, "SELECT BRIGHTNESS", blNames, 5, disp.getBacklightId() % 5);
+                    if (picked >= 0) { disp.setBacklightMode((uint8_t)picked); toneBeep(960, 35); }
+                    redraw = true;
+                } else if (sel == 4) {
                     bool& sdOn = sdEnabledRef(); sdOn = !sdOn;
                     Preferences sp; sp.begin("sys_cfg", false); sp.putBool("sd_en", sdOn); sp.end();
                     toneBeep(940, 35); redraw = true;
-                } else if (sel == 4) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
-                else if (sel == 5) {
+                } else if (sel == 5) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
+                else if (sel == 6) {
                     int picked = selectOptionPopup(disp, "SELECT DISPLAY", scrNames, 4, scrId);
                     if (picked >= 0 && picked != scrId) {
                         scrId = (uint8_t)picked;
@@ -517,10 +526,10 @@ public:
                         ESP.restart();
                     }
                     redraw = true;
-                } else if (sel == 6) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
-                else if (sel == 7) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
+                } else if (sel == 7) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
+                else if (sel == 8) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
                 else if (sel == 8) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
-                else if (sel == 9) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                else if (sel == 10) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);

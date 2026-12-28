@@ -5,7 +5,7 @@
 #define DOOM_PIN_LCD_RST   14
 #define DOOM_PIN_LCD_SCK   12
 #define DOOM_PIN_LCD_MOSI  11
-#define DOOM_PIN_LCD_BLK   -1
+#define DOOM_PIN_LCD_BLK   9
 
 #define DOOM_PANEL_W       160
 #define DOOM_PANEL_H       128

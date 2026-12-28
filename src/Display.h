@@ -39,8 +39,12 @@ public:
     {
         if (DOOM_PIN_LCD_BLK >= 0)
         {
-            pinMode(DOOM_PIN_LCD_BLK, OUTPUT);
-            digitalWrite(DOOM_PIN_LCD_BLK, HIGH);
+            ledcAttach(DOOM_PIN_LCD_BLK, 1000, 8);
+            Preferences bp;
+            bp.begin("sys_cfg", true);
+            _blId = bp.getUChar("bl_id", 4) % 5;
+            bp.end();
+            applyBacklightImmediate(); gpio_set_drive_capability((gpio_num_t)DOOM_PIN_LCD_BLK, GPIO_DRIVE_CAP_3);
         }
 
         analogReadResolution(12);
@@ -488,6 +492,15 @@ public:
 
     void checkBatteryGuard()
     {
+        static uint32_t lastEcoChk = 0;
+        if (millis() - lastEcoChk > 4000) {
+            lastEcoChk = millis();
+            float v = (analogReadMilliVolts(DOOM_PIN_BAT_ADC) * 2.039f) / 1000.0f;
+            if (v > 2.5f && v < 3.45f && _curPwm > 88) {
+                writeBacklightPwm(88);
+            }
+        }
+
         static uint32_t lastCheck = 0;
         static int strikes = 0;
         uint32_t now = millis();
@@ -1024,6 +1037,55 @@ public:
         if (_gfx) {
             _gfx->begin(spiFreq);
             applyDisplaySettings();
+        }
+    }
+
+    uint8_t _blId = 4;
+    uint8_t _curPwm = 255;
+
+    static uint8_t blLevelToPwm(uint8_t id) {
+        static const uint8_t tbl[5] = {42, 88, 140, 196, 255};
+        return tbl[id % 5];
+    }
+
+    void writeBacklightPwm(uint8_t pwm) {
+        _curPwm = pwm;
+        if (DOOM_PIN_LCD_BLK >= 0) ledcWrite(DOOM_PIN_LCD_BLK, pwm);
+    }
+
+    void fadeBacklightTo(uint8_t targetPwm, int stepDelayMs = 6) {
+        if (DOOM_PIN_LCD_BLK < 0) return;
+        int cur = _curPwm;
+        int step = (targetPwm > cur) ? 8 : -8;
+        while (cur != targetPwm) {
+            cur += step;
+            if ((step > 0 && cur > targetPwm) || (step < 0 && cur < targetPwm)) cur = targetPwm;
+            writeBacklightPwm((uint8_t)cur);
+            delay(stepDelayMs);
+        }
+    }
+
+    void applyBacklightImmediate() {
+        writeBacklightPwm(blLevelToPwm(_blId));
+    }
+
+    uint8_t getBacklightId() const { return _blId; }
+
+    void setBacklightMode(uint8_t id) {
+        _blId = id % 5;
+        Preferences p;
+        p.begin("sys_cfg", false);
+        p.putUChar("bl_id", _blId);
+        p.end();
+        fadeBacklightTo(blLevelToPwm(_blId), 4);
+    }
+
+    void setSleepDim(bool sleeping) {
+        if (sleeping) {
+            uint8_t dimPwm = (blLevelToPwm(_blId) > 18) ? 18 : 8;
+            fadeBacklightTo(dimPwm, 8);
+        } else {
+            fadeBacklightTo(blLevelToPwm(_blId), 5);
         }
     }
 
