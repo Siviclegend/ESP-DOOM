@@ -112,6 +112,11 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
 
 ## 🆕 Changelog (v0.6-beta — v0.7-beta)
 
+### v0.75-beta — Dynamic PWM Backlight & 0.03 A Sleep Mode
+- **6-Step PWM Backlight (`GPIO 9`):** Added `SETTINGS -> BRIGHT` (`OFF (0%)`, `20%`, `40%`, `60%`, `80%`, `100%`) driven by `1 kHz` hardware `LEDC` PWM (`GPIO_DRIVE_CAP_3`) with NVS persistence for active levels and `SELECT + UP` instant wake recovery from `0%`.
+- **Ultra-Low Power Sleep Auto-Dimming (`0.03 A`):** Entering sleep smoothly fades the backlight down to `~7%` alongside the `80 MHz` CPU clock drop, cutting idle current draw from `0.03 A` down to **`0.03 A`**.
+- **Low-Battery Eco Brightness Cap:** Automatically limits backlight output to `40%` when battery voltage drops below `3.45 V`.
+
 ### v0.7-beta — PWAD Mod Loader & Weapon Cycling
 - **PWAD Mod Support (`-file`):** Automatic `IWAD` / `PWAD` header detection in `SELECT WAD` — custom mods and expansions (`chex2.wad`, `SIGIL.wad`, etc.) appear with a `PW:` badge.
 - **Two-Step `BASE IWAD` Picker:** Selecting a `PW:` mod opens a filtered `BASE IWAD` selector (`chex.wad`, `doom.wad`, `doom2.wad`) with `B` button back navigation.
