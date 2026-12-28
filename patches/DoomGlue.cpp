@@ -312,15 +312,24 @@ void DG_SetWindowTitle(const char*) {}
 //  Lifecycle
 // ------------------------------------------------------------------
 
-void DoomGlue_Begin(const char* wadPath)
+void DoomGlue_Begin(const char* wadPath, const char* pwadPath)
 {
     static char argWad[] = "-iwad";
     static char argPath[128];
     strncpy(argPath, wadPath, sizeof(argPath) - 1);
+    argPath[sizeof(argPath) - 1] = '\0';
 
-    static char* argv[] = { (char*)"doom", argWad, argPath };
-
-    doomgeneric_Create(3, argv);
+    if (pwadPath != nullptr && pwadPath[0] != '\0') {
+        static char argFile[] = "-file";
+        static char argPwad[128];
+        strncpy(argPwad, pwadPath, sizeof(argPwad) - 1);
+        argPwad[sizeof(argPwad) - 1] = '\0';
+        static char* argv5[] = { (char*)"doom", argWad, argPath, argFile, argPwad };
+        doomgeneric_Create(5, argv5);
+    } else {
+        static char* argv3[] = { (char*)"doom", argWad, argPath };
+        doomgeneric_Create(3, argv3);
+    }
 }
 
 void DoomGlue_Tick()

@@ -340,9 +340,9 @@ public:
         _gfx->fillScreen(0x0000);
     }
 
-    String selectWadMenu(fs::FS &intFs, fs::FS* sdFs, bool &useSd)
+    String selectWadMenu(fs::FS &intFs, fs::FS* sdFs, bool &useSd, String &pwadOut)
     {
-        struct WadItem { String path; String name; String sizeStr; bool onSd; };
+        struct WadItem { String path; String name; String sizeStr; bool onSd; bool isPwad; };
         std::vector<WadItem> wads;
 
         auto scanDir = [&](fs::FS &fs, bool isSd) {
@@ -357,12 +357,15 @@ public:
                     String low = base;
                     low.toLowerCase();
                     if (!base.startsWith(".") && low.endsWith(".wad")) {
+                        char magic[5] = {0};
+                        f.read((uint8_t*)magic, 4);
+                        bool isPwad = (strncmp(magic, "PWAD", 4) == 0);
                         float mb = f.size() / (1024.0f * 1024.0f);
                         char sz[10];
                         snprintf(sz, sizeof(sz), "%.1fM", mb);
                         String dispName = base;
-                        if (dispName.length() > 13) dispName = dispName.substring(0, 12) + "~";
-                        wads.push_back({"/" + base, dispName, String(sz), isSd});
+                        if (dispName.length() > 12) dispName = dispName.substring(0, 11) + "~";
+                        wads.push_back({"/" + base, dispName, String(sz), isSd, isPwad});
                     }
                 }
                 f = root.openNextFile();
@@ -373,8 +376,8 @@ public:
         scanDir(intFs, false);
 
         useSd = false;
+        pwadOut = "";
         if (wads.empty()) return String(DOOM_WAD_PATH);
-        // Меню показываем всегда, даже если найден 1 WAD
 
         Preferences tp;
         tp.begin("sys_cfg", true);
@@ -385,91 +388,101 @@ public:
         uint16_t acc = accCols[thm];
         uint16_t hdrBg = hdrCols[thm];
 
-        int sel = 0;
-        int topIdx = 0;
-        const int VISIBLE = 5;
-        int total = (int)wads.size();
-        bool redraw = true;
+        auto runList = [&](const std::vector<WadItem> &list, const char* title) -> int {
+            int sel = 0, topIdx = 0;
+            const int VISIBLE = 5;
+            int total = (int)list.size();
+            bool redraw = true;
+            while (true) {
+                if (redraw) {
+                    _gfx->fillScreen(0x0000);
+                    _gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                    _gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                    _gfx->setTextColor(acc);
+                    _gfx->setTextSize(1);
+                    _gfx->setCursor(6, 4);
+                    _gfx->printf("%s (%d/%d)", title, sel + 1, total);
+                    drawMiniBatteryOnGfx(true);
 
-        while (true)
-        {
-            if (redraw)
-            {
-                _gfx->fillScreen(0x0000);
-                _gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
-                _gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
-                _gfx->setTextColor(acc);
-                _gfx->setTextSize(1);
-                _gfx->setCursor(6, 4);
-                _gfx->printf("SELECT WAD (%d/%d)", sel + 1, total);
-                drawMiniBatteryOnGfx(true);
+                    if (sel < topIdx) topIdx = sel;
+                    if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
 
-                if (sel < topIdx) topIdx = sel;
-                if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
+                    for (int i = 0; i < VISIBLE && (topIdx + i) < total; i++) {
+                        int idx = topIdx + i;
+                        int y = 21 + i * 18;
+                        if (idx == sel) {
+                            _gfx->fillRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, acc);
+                            _gfx->setTextColor(0x0000);
+                        } else {
+                            _gfx->drawRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, 0x2104);
+                            _gfx->setTextColor(0xFFFF);
+                        }
+                        _gfx->setCursor(8, y + 2);
+                        _gfx->print(list[idx].isPwad ? "PW:" : (list[idx].onSd ? "SD:" : "IN:"));
+                        _gfx->print(list[idx].name);
 
-                for (int i = 0; i < VISIBLE && (topIdx + i) < total; i++)
-                {
-                    int idx = topIdx + i;
-                    int y = 21 + i * 18;
-                    if (idx == sel)
-                    {
-                        _gfx->fillRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, acc);
-                        _gfx->setTextColor(0x0000);
+                        int szW = list[idx].sizeStr.length() * 6;
+                        _gfx->setCursor(DOOM_PANEL_W - 14 - szW, y + 2);
+                        _gfx->print(list[idx].sizeStr);
                     }
-                    else
-                    {
-                        _gfx->drawRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, 0x2104);
-                        _gfx->setTextColor(0xFFFF);
-                    }
-                    _gfx->setCursor(8, y + 2);
-                    _gfx->print(wads[idx].onSd ? "SD:" : "IN:");
-                    _gfx->print(wads[idx].name);
 
-                    int szW = wads[idx].sizeStr.length() * 6;
-                    _gfx->setCursor(DOOM_PANEL_W - 14 - szW, y + 2);
-                    _gfx->print(wads[idx].sizeStr);
+                    if (total > VISIBLE) {
+                        _gfx->drawRect(DOOM_PANEL_W - 8, 20, 4, 90, 0x4208);
+                        int barH = (90 * VISIBLE) / total;
+                        if (barH < 8) barH = 8;
+                        int barY = 20 + (sel * (90 - barH)) / (total - 1);
+                        _gfx->fillRect(DOOM_PANEL_W - 8, barY, 4, barH, acc);
+                    }
+
+                    _gfx->setTextColor(0x9CD3);
+                    _gfx->setCursor(6, 116);
+                    _gfx->print("A:PLAY        B:BACK");
+                    redraw = false;
                 }
 
-                if (total > VISIBLE) {
-                    _gfx->drawRect(DOOM_PANEL_W - 8, 20, 4, 90, 0x4208);
-                    int barH = (90 * VISIBLE) / total;
-                    if (barH < 8) barH = 8;
-                    int barY = 20 + (sel * (90 - barH)) / (total - 1);
-                    _gfx->fillRect(DOOM_PANEL_W - 8, barY, 4, barH, acc);
+                if (digitalRead(DOOM_PIN_BTN_UP) == LOW) {
+                    sel = (sel - 1 + total) % total; redraw = true; delay(150);
+                } else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) {
+                    sel = (sel + 1) % total; redraw = true; delay(150);
+                } else if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                    while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                    _gfx->fillScreen(0x0000);
+                    return -1;
+                } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
+                    while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
+                    _gfx->fillScreen(0x0000);
+                    return sel;
                 }
+                delay(15);
+            }
+        };
 
-                _gfx->setTextColor(0x9CD3);
-                _gfx->setCursor(6, 116);
-                _gfx->print("A:PLAY        B:BACK");
-                redraw = false;
+        while (true) {
+            int idx = runList(wads, "SELECT WAD");
+            if (idx < 0) return "";
+
+            if (!wads[idx].isPwad) {
+                useSd = wads[idx].onSd;
+                pwadOut = "";
+                return wads[idx].path;
             }
 
-            if (digitalRead(DOOM_PIN_BTN_UP) == LOW)
-            {
-                sel = (sel - 1 + total) % total;
-                redraw = true;
-                delay(150);
+            // Выбран PWAD (мод) -> собираем список IWAD-ов с той же ФС (или всех доступных)
+            std::vector<WadItem> iwads;
+            for (auto &w : wads) {
+                if (!w.isPwad && w.onSd == wads[idx].onSd) iwads.push_back(w);
             }
-            else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW)
-            {
-                sel = (sel + 1) % total;
-                redraw = true;
-                delay(150);
+            if (iwads.empty()) {
+                for (auto &w : wads) if (!w.isPwad) iwads.push_back(w);
             }
-            else if (digitalRead(DOOM_PIN_BTN_B) == LOW)
-            {
-                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
-                _gfx->fillScreen(0x0000);
-                return "";
+            if (iwads.empty()) return "";
+
+            int baseIdx = runList(iwads, "BASE IWAD");
+            if (baseIdx >= 0) {
+                useSd = iwads[baseIdx].onSd;
+                pwadOut = wads[idx].path;
+                return iwads[baseIdx].path;
             }
-            else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW)
-            {
-                while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
-                _gfx->fillScreen(0x0000);
-                useSd = wads[sel].onSd;
-                return wads[sel].path;
-            }
-            delay(15);
         }
     }
 

@@ -105,6 +105,7 @@ void setup() {
     display.showBootSplash(DOOM_PIN_AUDIO);
 
     static String chosenWad;
+    static String chosenPwad;
     while (true) {
         MiniGames::runArcadeLoop(display);
 
@@ -118,14 +119,14 @@ void setup() {
         }
 
         bool useSd = false;
-        chosenWad = display.selectWadMenu(LittleFS, sdOk ? &SD : nullptr, useSd);
+        chosenWad = display.selectWadMenu(LittleFS, sdOk ? &SD : nullptr, useSd, chosenPwad);
         if (chosenWad.length() > 0) {
             DG_Display = &display;
             DG_Input = &input;
             DG_PCM = &audio;
             display.getCanvas()->fillScreen(0x0000);
             DG_FS = useSd ? (fs::FS*)&SD : (fs::FS*)&LittleFS;
-            DoomGlue_Begin(chosenWad.c_str());
+            DoomGlue_Begin(chosenWad.c_str(), chosenPwad.length() > 0 ? chosenPwad.c_str() : nullptr);
             break;
         }
     }
