@@ -121,6 +121,141 @@ public:
         }
     }
 
+    static void irMark(uint32_t us) {
+        ledcWrite(DOOM_PIN_IR, 128);
+        delayMicroseconds(us);
+    }
+
+    static void irSpace(uint32_t us) {
+        ledcWrite(DOOM_PIN_IR, 0);
+        delayMicroseconds(us);
+    }
+
+    static void sendNecIr(uint32_t code, bool samsung = false) {
+        irMark(samsung ? 4500 : 9000);
+        irSpace(4500);
+        for (int i = 31; i >= 0; i--) {
+            irMark(560);
+            irSpace(((code >> i) & 1) ? 1690 : 560);
+        }
+        irMark(560);
+        irSpace(0);
+    }
+
+    static void sendSonyIr(uint16_t code, uint8_t bits = 12) {
+        for (int r = 0; r < 3; r++) {
+            irMark(2400);
+            irSpace(600);
+            for (int i = 0; i < bits; i++) {
+                irMark(((code >> i) & 1) ? 1200 : 600);
+                irSpace(600);
+            }
+            delay(25);
+        }
+    }
+
+    static void runTvBGone(Display &disp) {
+        Arduino_GFX* gfx = disp.getCanvas();
+        uint16_t acc = getThemeAccent();
+        uint16_t hdrBg = getThemeHeaderBg();
+        ledcAttach(DOOM_PIN_IR, 38000, 8);
+        ledcWrite(DOOM_PIN_IR, 0);
+
+        struct IrTarget { const char* brand; uint8_t proto; uint32_t code; };
+        static const IrTarget codes[] = {
+            {"SAMSUNG",      1, 0xE0E040BF},
+            {"LG / NEC",     0, 0x20DF10EF},
+            {"SONY SIRC",    2, 0xA90},
+            {"XIAOMI / MI",  0, 0x807F02FD},
+            {"TCL / ROKU",   0, 0x57E3E817},
+            {"HISENSE",      0, 0x00FDB04F},
+            {"HAIER",        0, 0x08F71FE0},
+            {"PANASONIC",    0, 0x40040100},
+            {"PHILIPS",      0, 0x00FF00FF},
+            {"BBK / DEXP",   0, 0x00FF48B7},
+            {"TOSHIBA",      0, 0x02FD48B7},
+            {"SHARP",        0, 0x555AF148},
+            {"EPSON PROJ",   0, 0xC1AA09F6},
+            {"EPSON PROJ 2", 0, 0xC1AA09F6},
+            {"BENQ PROJ",    0, 0x000C40BF},
+            {"BENQ PROJ 2",  0, 0x000C40BF},
+            {"ACER PROJ",    0, 0x10C8E11E},
+            {"ACER PROJ 2",  0, 0x10C8E11E},
+            {"OPTOMA PROJ",  0, 0x32CD02FD},
+            {"OPTOMA 2",     0, 0x32CD02FD},
+            {"VIEWSONIC",    0, 0xF70802FD},
+            {"NEC PROJ",     0, 0x18E710EF}
+        };
+        const int TOTAL = sizeof(codes) / sizeof(codes[0]);
+
+        bool active = false;
+        int idx = 0;
+        bool redraw = true;
+
+        while (true) {
+            disp.checkBatteryGuard();
+            if (redraw) {
+                gfx->fillScreen(0x0000);
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
+                gfx->setCursor(6, 4); gfx->print("TV-B-GONE (38kHz)");
+                disp.drawMiniBatteryOnGfx(true);
+
+                gfx->drawRoundRect(6, 22, DOOM_PANEL_W - 12, 62, 4, active ? 0xF800 : acc);
+                gfx->setTextColor(active ? 0xF800 : 0xFFFF);
+                gfx->setCursor(14, 30);
+                gfx->print(active ? "TRANSMITTING IR..." : "READY (GPIO 8)");
+
+                gfx->setTextColor(acc);
+                gfx->setCursor(14, 46);
+                if (active) gfx->printf("[%d/%d] %s", idx + 1, TOTAL, codes[idx].brand);
+                else gfx->print("PRESS A TO BLAST ALL");
+
+                gfx->drawRect(14, 62, DOOM_PANEL_W - 28, 10, 0x4208);
+                int fillW = active ? ((DOOM_PANEL_W - 30) * (idx + 1)) / TOTAL : 0;
+                if (fillW > 0) gfx->fillRect(15, 63, fillW, 8, 0xF800);
+
+                gfx->setTextColor(0x9CD3);
+                gfx->setCursor(6, 116);
+                gfx->print(active ? "B:STOP" : "A:START         B:BACK");
+                redraw = false;
+            }
+
+            if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                ledcWrite(DOOM_PIN_IR, 0);
+                toneBeep(400, 30);
+                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                if (active) { active = false; idx = 0; redraw = true; delay(100); }
+                else { delay(100); return; }
+            }
+
+            if (!active && (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW)) {
+                while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
+                active = true;
+                idx = 0;
+                redraw = true;
+            }
+
+            if (active) {
+                if (codes[idx].proto == 1) sendNecIr(codes[idx].code, true);
+                else if (codes[idx].proto == 2) sendSonyIr((uint16_t)codes[idx].code, 12);
+                else sendNecIr(codes[idx].code, false);
+
+                toneBeep(1200, 15);
+                delay(180);
+                idx++;
+                if (idx >= TOTAL) {
+                    active = false;
+                    idx = 0;
+                    toneBeep(600, 60);
+                }
+                redraw = true;
+            }
+            delay(15);
+        }
+    }
+
     static void runArcadeLoop(Display &disp) {
         setCpuFrequencyMhz(240);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
@@ -139,6 +274,21 @@ public:
             uint32_t lastActiveMs = millis();
 
             while (choice < 0) {
+                if (digitalRead(DOOM_PIN_BTN_SELECT) == LOW && digitalRead(DOOM_PIN_BTN_B) == LOW &&
+                    (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW)) {
+                    delay(40);
+                    if (digitalRead(DOOM_PIN_BTN_SELECT) == LOW && digitalRead(DOOM_PIN_BTN_B) == LOW &&
+                        (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW)) {
+                        toneBeep(1200, 40); delay(50); toneBeep(1500, 60);
+                        while (digitalRead(DOOM_PIN_BTN_SELECT) == LOW || digitalRead(DOOM_PIN_BTN_B) == LOW ||
+                               digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW) delay(10);
+                        runTvBGone(disp);
+                        redraw = true;
+                        headerDrawn = false;
+                        lastActiveMs = millis();
+                        continue;
+                    }
+                }
                 disp.checkBatteryGuard();
                 uint32_t now = millis();
                 if (!redraw && now - lastHudMs >= 2000) {
@@ -391,6 +541,62 @@ public:
         }
     }
 
+    static void showAboutScreen(Display &disp) {
+        Arduino_GFX* gfx = disp.getCanvas();
+        uint16_t acc = getThemeAccent();
+        uint16_t hdrBg = getThemeHeaderBg();
+        bool redraw = true;
+        uint32_t lastTick = 0;
+
+        while (true) {
+            disp.checkBatteryGuard();
+            if (redraw || millis() - lastTick > 1000) {
+                lastTick = millis();
+                gfx->fillScreen(0x0000);
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
+                gfx->setCursor(6, 4); gfx->print("ABOUT / SYSTEM");
+                disp.drawMiniBatteryOnGfx(true);
+
+                // Карточка проекта
+                gfx->drawRoundRect(5, 20, DOOM_PANEL_W - 10, 26, 4, acc);
+                gfx->setTextColor(0xFFFF);
+                gfx->setCursor(10, 24); gfx->print("ESP-DOOM POCKET ED.");
+                gfx->setTextColor(acc);
+                gfx->setCursor(10, 35); gfx->print("FW v0.75b  by Siviclegend");
+
+                // Живые характеристики железа
+                uint32_t cpuMhz = getCpuFrequencyMhz();
+                float tempC = temperatureRead();
+                uint32_t freeSram = ESP.getFreeHeap() / 1024;
+                uint32_t freePsram = ESP.getFreePsram() / 1024;
+                uint32_t upSec = millis() / 1000;
+
+                gfx->drawRoundRect(5, 49, DOOM_PANEL_W - 10, 62, 4, 0x2104);
+                gfx->setTextColor(0x9CD3);
+                gfx->setCursor(10, 54);  gfx->printf("MCU : ESP32-S3 @ %luMHz", cpuMhz);
+                gfx->setCursor(10, 65);  gfx->printf("MEM : 16M FL / 8M PSRAM");
+                gfx->setCursor(10, 76);  gfx->printf("FREE: %luK SRAM / %luK PS", freeSram, freePsram);
+                gfx->setCursor(10, 87);  gfx->printf("BUS : HSPI 80M + FSPI SD");
+                gfx->setCursor(10, 98);  gfx->printf("TEMP: %.1fC  UP: %lum %lus", tempC, upSec / 60, upSec % 60);
+
+                gfx->setTextColor(0x9CD3);
+                gfx->setCursor(6, 116);
+                gfx->print("B:BACK");
+                redraw = false;
+            }
+
+            if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                toneBeep(400, 30);
+                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                delay(120);
+                return;
+            }
+            delay(15);
+        }
+    }
+
     static void showSettingsMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
         Preferences p;
@@ -407,7 +613,7 @@ public:
         const char* sleepNames[6] = {"OFF", "10s", "15s", "20s", "25s", "30s"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 12;
+        const int SET_COUNT = 13;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -425,7 +631,7 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[12][26];
+                char rows[13][26];
                 snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
                 snprintf(rows[1], 26, "SLEEP    : %s", sleepNames[sleepModeRef() % 6]);
                 static const char* blNames[5] = {"20% (NIGHT)", "40% (LOW)", "60% (MED)", "80% (HIGH)", "100% (MAX)"};
@@ -438,7 +644,8 @@ public:
                 snprintf(rows[8], 26, "INVERT   : %s", inv ? "ON" : "OFF");
                 snprintf(rows[9], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
                 snprintf(rows[10], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[11], 26, "BACK");
+                snprintf(rows[11], 26, "ABOUT CONSOLE");
+                snprintf(rows[12], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -528,8 +735,9 @@ public:
                     redraw = true;
                 } else if (sel == 7) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
                 else if (sel == 8) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
-                else if (sel == 8) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
+                else if (sel == 9) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
                 else if (sel == 10) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                else if (sel == 11) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);

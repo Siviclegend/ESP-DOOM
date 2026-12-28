@@ -37,3 +37,7 @@
 #ifndef DOOM_PIN_BAT_ADC
 #define DOOM_PIN_BAT_ADC 2
 #endif
+
+#ifndef DOOM_PIN_IR
+#define DOOM_PIN_IR 8
+#endif
