@@ -98,7 +98,7 @@ void setup() {
     static SPIClass sdSPI(FSPI);
     if (MiniGames::sdEnabledRef()) {
         sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
+        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000); if (!sdOk) { SD.end(); sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000); }
         if (sdOk) SD.mkdir("/savegame");
     }
 
@@ -110,7 +110,7 @@ void setup() {
 
         if (MiniGames::sdEnabledRef() && !sdOk) {
             sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-            sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
+            sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000); if (!sdOk) { SD.end(); sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000); }
             if (sdOk) SD.mkdir("/savegame");
         } else if (!MiniGames::sdEnabledRef() && sdOk) {
             SD.end();

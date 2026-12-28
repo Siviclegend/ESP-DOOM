@@ -77,9 +77,9 @@ public:
         applyDisplaySettings();
         _gfx->fillScreen(0x0000);
 
-        _fb = (uint16_t *)malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+        _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (!_fb)
-            _fb = (uint16_t *)malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+            _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
 
         memset(_fb, 0, DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
         return _fb != nullptr;

@@ -193,6 +193,10 @@ static bool QueuePop(KeyEvent& e)
 
 struct ButtonMap { DoomButton button; unsigned char key; };
 
+extern "C" {
+extern boolean menuactive;
+}
+
 static const ButtonMap KEYMAP[] =
 {
     { DoomButton::Up,     KEY_UPARROW    },
@@ -201,12 +205,11 @@ static const ButtonMap KEYMAP[] =
     { DoomButton::Right,  KEY_RIGHTARROW },
     { DoomButton::A,      KEY_FIRE       },
     { DoomButton::B,      KEY_USE        },
-    { DoomButton::Start,  KEY_ENTER      },
-    { DoomButton::Select, KEY_ESCAPE     },
 };
 
 static constexpr uint32_t POLL_INTERVAL_MS = 5;
 static uint32_t lastPoll = 0;
+static uint8_t weapSlot = 1; // 0..6 -> '1'..'7'
 
 static void PollInput()
 {
@@ -216,6 +219,24 @@ static void PollInput()
     {
         if (DG_Input->pressed(m.button))       QueuePush(m.key, 1);
         else if (DG_Input->released(m.button)) QueuePush(m.key, 0);
+    }
+
+    // START: в игре открывает меню (ESC), в меню подтверждает выбор (ENTER)
+    if (DG_Input->pressed(DoomButton::Start)) {
+        QueuePush(menuactive ? KEY_ENTER : KEY_ESCAPE, 1);
+    } else if (DG_Input->released(DoomButton::Start)) {
+        QueuePush(menuactive ? KEY_ENTER : KEY_ESCAPE, 0);
+    }
+
+    // SELECT: листает слоты оружия '1'..'7' по кругу (удержание пока нажата кнопка)
+    static unsigned char heldWeapKey = 0;
+    if (DG_Input->pressed(DoomButton::Select)) {
+        weapSlot = (weapSlot + 1) % 7;
+        heldWeapKey = (unsigned char)('1' + weapSlot);
+        QueuePush(heldWeapKey, 1);
+    } else if (DG_Input->released(DoomButton::Select) && heldWeapKey != 0) {
+        QueuePush(heldWeapKey, 0);
+        heldWeapKey = 0;
     }
 }
 

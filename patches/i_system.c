@@ -151,7 +151,7 @@ byte *I_ZoneBase (int *size)
     }
     else
     {
-        default_ram = 2;
+        default_ram = 4;
         min_ram = 2;
     }
 
