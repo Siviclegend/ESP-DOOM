@@ -112,6 +112,11 @@ A DIY handheld gaming console powered by **ESP32-S3 (N16R8)** featuring an **ST7
 
 ## 🆕 Changelog (v0.6-beta — v0.7-beta)
 
+### v0.8-beta — Live Power Graph, SD TXT Reader & System Telemetry
+- **Live Power & CPU Graph (`BENCHMARK -> POWER GRAPH`):** Real-time scrolling battery voltage chart (`3.20 V – 4.25 V`) rendered via DMA framebuffer with live battery percentage, estimated runtime (`~Xh Ym`), CPU clock, die temperature, and free `SRAM` / `PSRAM`.
+- **SD Card TXT Reader (`BENCHMARK -> TXT READER`):** Scans `.txt`, `.md`, and `.cfg` files from the MicroSD root with automatic 24-column line wrapping, line-by-line (`UP/DOWN`) and page-by-page (`LEFT/RIGHT`) scrolling, scrollbar, and instant `B` exit.
+- **System Info Screen (`SETTINGS -> ABOUT CONSOLE`):** Dedicated hardware specification & live telemetry card displaying MCU clock, 16MB Flash / 8MB PSRAM layout, free memory, dual-bus SPI topology (`HSPI` + `FSPI`), temperature, and uptime.
+
 ### v0.75-beta — Dynamic PWM Backlight & 0.03 A Sleep Mode
 - **6-Step PWM Backlight (`GPIO 9`):** Added `SETTINGS -> BRIGHT` (`OFF (0%)`, `20%`, `40%`, `60%`, `80%`, `100%`) driven by `1 kHz` hardware `LEDC` PWM (`GPIO_DRIVE_CAP_3`) with NVS persistence for active levels and `SELECT + UP` instant wake recovery from `0%`.
 - **Ultra-Low Power Sleep Auto-Dimming (`0.03 A`):** Entering sleep smoothly fades the backlight down to `~7%` alongside the `80 MHz` CPU clock drop, cutting idle current draw from `0.03 A` down to **`0.03 A`**.

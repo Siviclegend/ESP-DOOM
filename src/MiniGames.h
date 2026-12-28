@@ -83,6 +83,7 @@ public:
         int prevX = bx, prevY = by;
 
         disp.setSleepDim(true);
+        disp.setSleepDim(true);
         setCpuFrequencyMhz(80);
         gfx->fillScreen(0x0000);
         while (true) {
@@ -256,6 +257,260 @@ public:
         }
     }
 
+    static void runPowerMonitor(Display &disp) {
+        Arduino_GFX* gfx = disp.getCanvas();
+        uint16_t* fb = disp.getBuffer();
+        uint16_t acc = getThemeAccent(), hdrBg = getThemeHeaderBg();
+        const int GW = 148, GH = 56, GX = 6, GY = 22;
+        float hist[GW];
+        uint32_t mv0 = 0;
+        for(int i=0;i<8;i++) mv0 += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
+        float vInit = (mv0/8.0f)*2.039f/1000.0f;
+        for(int i=0;i<GW;i++) hist[i] = vInit;
+        uint32_t lastS = 0;
+        while(true) {
+            disp.checkBatteryGuard();
+            if(digitalRead(DOOM_PIN_BTN_B)==LOW) {
+                toneBeep(400,30); while(digitalRead(DOOM_PIN_BTN_B)==LOW) delay(10); delay(100); return;
+            }
+            if(millis()-lastS >= 120) {
+                lastS = millis();
+                uint32_t mvSum = 0;
+                for(int i=0;i<12;i++) mvSum += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
+                float vNow = (mvSum/12.0f)*2.039f/1000.0f;
+                for(int i=0;i<GW-1;i++) hist[i] = hist[i+1];
+                hist[GW-1] = vNow;
+                memset(fb, 0, DOOM_PANEL_W*DOOM_PANEL_H*2);
+                for(int y=0;y<16;y++) for(int x=0;x<DOOM_PANEL_W;x++) fb[y*DOOM_PANEL_W+x]=hdrBg;
+                for(int x=0;x<DOOM_PANEL_W;x++) fb[16*DOOM_PANEL_W+x]=acc;
+                for(int x=GX;x<GX+GW;x++) {
+                    fb[GY*DOOM_PANEL_W+x]=0x4208; fb[(GY+GH)*DOOM_PANEL_W+x]=0x4208;
+                    if(x%4==0) fb[(GY+GH/2)*DOOM_PANEL_W+x]=0x2104;
+                }
+                for(int y=GY;y<=GY+GH;y++) { fb[y*DOOM_PANEL_W+GX]=0x4208; fb[y*DOOM_PANEL_W+(GX+GW-1)]=0x4208; }
+                auto vY = [&](float v)->int { if(v<3.2f)v=3.2f; if(v>4.25f)v=4.25f; return (GY+GH-2)-(int)(((v-3.2f)/1.05f)*(GH-4)); };
+                for(int i=1;i<GW-1;i++) {
+                    int y1=vY(hist[i-1]), y2=vY(hist[i]);
+                    uint16_t c=(hist[i]>3.75f)?0x07E0:((hist[i]>3.45f)?0xFFE0:0xF800);
+                    for(int yy=(y1<y2?y1:y2); yy<=(y1>y2?y1:y2); yy++) fb[yy*DOOM_PANEL_W+(GX+i)]=c;
+                }
+                disp.flush();
+                int pct=(int)(((vNow-3.25f)/0.93f)*100.0f); if(pct<0)pct=0; if(pct>100)pct=100;
+                uint32_t cpu=getCpuFrequencyMhz();
+                float eh=(pct/100.0f)*((cpu>100)?4.5f:8.5f);
+                gfx->setTextSize(1); gfx->setTextColor(acc); gfx->setCursor(6,4); gfx->print("POWER GRAPH");
+                disp.drawMiniBatteryOnGfx(true);
+                gfx->setTextColor(0xFFFF); gfx->setCursor(6,83); gfx->printf("BAT: %.2fV (%d%%) ~%dh%02dm", vNow, pct, (int)eh, (int)((eh-(int)eh)*60));
+                gfx->setTextColor(0x9CD3); gfx->setCursor(6,95); gfx->printf("CPU: %luMHz  T:%.1fC", cpu, temperatureRead());
+                gfx->setCursor(6,107); gfx->printf("RAM: %luK  PS:%luK", ESP.getFreeHeap()/1024, ESP.getFreePsram()/1024);
+                gfx->setCursor(6,118); gfx->print("B:BACK");
+            }
+            delay(15);
+        }
+    }
+    static void runTxtReader(Display &disp) {
+        Arduino_GFX* gfx = disp.getCanvas();
+        uint16_t acc = getThemeAccent(), hdrBg = getThemeHeaderBg();
+
+        if (!sdEnabledRef() || SD.cardType() == CARD_NONE) {
+            gfx->fillScreen(0x0000);
+            gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+            gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+            gfx->setTextColor(acc); gfx->setTextSize(1);
+            gfx->setCursor(6, 4); gfx->print("TXT READER");
+            gfx->setTextColor(0xF800); gfx->setCursor(16, 48); gfx->print("SD CARD NOT READY!");
+            gfx->setTextColor(0x9CD3); gfx->setCursor(16, 62); gfx->print("ENABLE SD IN SETTINGS");
+            gfx->setCursor(6, 116); gfx->print("B:BACK");
+            while (digitalRead(DOOM_PIN_BTN_B) == HIGH) { disp.checkBatteryGuard(); delay(15); }
+            while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+            delay(100); return;
+        }
+
+        std::vector<String> files;
+        File root = SD.open("/");
+        if (root && root.isDirectory()) {
+            File f = root.openNextFile();
+            while (f) {
+                if (!f.isDirectory()) {
+                    String raw = String(f.name());
+                    int sl = raw.lastIndexOf("/");
+                    String base = (sl >= 0) ? raw.substring(sl + 1) : raw;
+                    String low = base; low.toLowerCase();
+                    if (!base.startsWith(".") && (low.endsWith(".txt") || low.endsWith(".md") || low.endsWith(".cfg"))) {
+                        files.push_back("/" + base);
+                    }
+                }
+                f = root.openNextFile();
+            }
+        }
+
+        if (files.empty()) {
+            gfx->fillScreen(0x0000);
+            gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+            gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+            gfx->setTextColor(acc); gfx->setTextSize(1);
+            gfx->setCursor(6, 4); gfx->print("TXT READER");
+            gfx->setTextColor(0xFFE0); gfx->setCursor(14, 48); gfx->print("NO .TXT FILES ON SD");
+            gfx->setTextColor(0x9CD3); gfx->setCursor(14, 62); gfx->print("PUT .TXT IN SD ROOT");
+            gfx->setCursor(6, 116); gfx->print("B:BACK");
+            while (digitalRead(DOOM_PIN_BTN_B) == HIGH) { disp.checkBatteryGuard(); delay(15); }
+            while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+            delay(100); return;
+        }
+
+        int sel = 0, topIdx = 0;
+        const int VISIBLE = 5;
+        int total = (int)files.size();
+        bool redraw = true;
+
+        while (true) {
+            disp.checkBatteryGuard();
+            if (redraw) {
+                gfx->fillScreen(0x0000);
+                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1);
+                gfx->setCursor(6, 4); gfx->printf("TXT FILES (%d/%d)", sel + 1, total);
+                disp.drawMiniBatteryOnGfx(true);
+
+                if (sel < topIdx) topIdx = sel;
+                if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
+
+                for (int i = 0; i < VISIBLE && (topIdx + i) < total; i++) {
+                    int idx = topIdx + i;
+                    int y = 21 + i * 18;
+                    if (idx == sel) {
+                        gfx->fillRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, acc);
+                        gfx->setTextColor(0x0000);
+                    } else {
+                        gfx->drawRoundRect(5, y - 2, DOOM_PANEL_W - 16, 15, 4, 0x2104);
+                        gfx->setTextColor(0xFFFF);
+                    }
+                    String nm = files[idx].substring(1);
+                    if (nm.length() > 21) nm = nm.substring(0, 20) + "~";
+                    gfx->setCursor(9, y + 2);
+                    gfx->print(nm);
+                }
+                gfx->setTextColor(0x9CD3); gfx->setCursor(6, 116);
+                gfx->print("A:READ          B:BACK");
+                redraw = false;
+            }
+
+            if (digitalRead(DOOM_PIN_BTN_UP) == LOW) { sel = (sel - 1 + total) % total; redraw = true; delay(150); }
+            else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) { sel = (sel + 1) % total; redraw = true; delay(150); }
+            else if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                delay(100); return;
+            } else if (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) {
+                while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
+                File tf = SD.open(files[sel], FILE_READ);
+                if (tf) {
+                    std::vector<String> lines;
+                    String cur = "";
+                    size_t maxRead = tf.size() > 32768 ? 32768 : tf.size();
+                    for (size_t k = 0; k < maxRead; k++) {
+                        char c = (char)tf.read();
+                        if (c == '\r') continue;
+                        if (c == '\n') {
+                            lines.push_back(cur);
+                            cur = "";
+                        } else {
+                            cur += c;
+                            if (cur.length() >= 24) {
+                                lines.push_back(cur);
+                                cur = "";
+                            }
+                        }
+                    }
+                    if (cur.length() > 0) lines.push_back(cur);
+                    tf.close();
+                    if (lines.empty()) lines.push_back("(EMPTY FILE)");
+
+                    int lineOff = 0;
+                    const int PAGE_LINES = 10;
+                    int maxOff = (int)lines.size() - PAGE_LINES;
+                    if (maxOff < 0) maxOff = 0;
+                    bool rPage = true;
+
+                    while (true) {
+                        disp.checkBatteryGuard();
+                        if (rPage) {
+                            gfx->fillScreen(0x0000);
+                            gfx->fillRect(0, 0, DOOM_PANEL_W, 14, hdrBg);
+                            gfx->drawFastHLine(0, 14, DOOM_PANEL_W, acc);
+                            gfx->setTextColor(acc); gfx->setTextSize(1);
+                            String title = files[sel].substring(1);
+                            if (title.length() > 16) title = title.substring(0, 15) + "~";
+                            gfx->setCursor(4, 3); gfx->print(title);
+                            gfx->setCursor(116, 3); gfx->printf("%d/%d", lineOff + 1, (int)lines.size());
+
+                            for (int r = 0; r < PAGE_LINES && (lineOff + r) < (int)lines.size(); r++) {
+                                gfx->setTextColor(0xFFFF);
+                                gfx->setCursor(4, 18 + r * 10);
+                                gfx->print(lines[lineOff + r]);
+                            }
+                            if (maxOff > 0) {
+                                gfx->drawRect(DOOM_PANEL_W - 4, 16, 3, 100, 0x2104);
+                                int bh = 100 / ((maxOff / PAGE_LINES) + 2);
+                                if (bh < 8) bh = 8;
+                                int by = 16 + (lineOff * (100 - bh)) / maxOff;
+                                gfx->fillRect(DOOM_PANEL_W - 4, by, 3, bh, acc);
+                            }
+                            gfx->setTextColor(0x9CD3); gfx->setCursor(4, 120);
+                            gfx->print("U/D:LINE L/R:PG B:EXIT");
+                            rPage = false;
+                        }
+                        if (digitalRead(DOOM_PIN_BTN_UP) == LOW) {
+                            if (lineOff > 0) { lineOff--; rPage = true; } delay(90);
+                        } else if (digitalRead(DOOM_PIN_BTN_DOWN) == LOW) {
+                            if (lineOff < maxOff) { lineOff++; rPage = true; } delay(90);
+                        } else if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW) {
+                            lineOff -= PAGE_LINES; if (lineOff < 0) lineOff = 0; rPage = true; delay(140);
+                        } else if (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW) {
+                            lineOff += PAGE_LINES; if (lineOff > maxOff) lineOff = maxOff; rPage = true; delay(140);
+                        } else if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
+                            while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
+                            delay(100); break;
+                        }
+                        delay(15);
+                    }
+                }
+                redraw = true;
+            }
+            delay(15);
+        }
+    }
+
+    static void showAboutScreen(Display &disp) {
+        Arduino_GFX* gfx = disp.getCanvas();
+        uint16_t acc = getThemeAccent(), hdrBg = getThemeHeaderBg();
+        bool redraw = true; uint32_t lastT = 0;
+        while(true) {
+            disp.checkBatteryGuard();
+            if(redraw || millis()-lastT>1000) {
+                lastT = millis();
+                gfx->fillScreen(0x0000); gfx->fillRect(0,0,DOOM_PANEL_W,16,hdrBg);
+                gfx->drawFastHLine(0,16,DOOM_PANEL_W,acc);
+                gfx->setTextColor(acc); gfx->setTextSize(1); gfx->setCursor(6,4); gfx->print("ABOUT / SYSTEM");
+                disp.drawMiniBatteryOnGfx(true);
+                gfx->drawRoundRect(5,20,DOOM_PANEL_W-10,26,4,acc);
+                gfx->setTextColor(0xFFFF); gfx->setCursor(10,24); gfx->print("ESP-DOOM POCKET ED.");
+                gfx->setTextColor(acc); gfx->setCursor(10,35); gfx->print("FW v0.8b   by Siviclegend");
+                gfx->drawRoundRect(5,49,DOOM_PANEL_W-10,62,4,0x2104);
+                gfx->setTextColor(0x9CD3);
+                gfx->setCursor(10,54); gfx->printf("MCU : ESP32-S3 @ %luMHz", getCpuFrequencyMhz());
+                gfx->setCursor(10,65); gfx->print("MEM : 16M FL / 8M PSRAM");
+                gfx->setCursor(10,76); gfx->printf("FREE: %luK SRAM / %luK PS", ESP.getFreeHeap()/1024, ESP.getFreePsram()/1024);
+                gfx->setCursor(10,87); gfx->print("BUS : HSPI 80M + FSPI SD");
+                uint32_t up = millis()/1000;
+                gfx->setCursor(10,98); gfx->printf("TEMP: %.1fC  UP: %lum %lus", temperatureRead(), up/60, up%60);
+                gfx->setCursor(6,116); gfx->print("B:BACK");
+                redraw = false;
+            }
+            if(digitalRead(DOOM_PIN_BTN_B)==LOW) { toneBeep(400,30); while(digitalRead(DOOM_PIN_BTN_B)==LOW) delay(10); delay(120); return; }
+            delay(15);
+        }
+    }
     static void runArcadeLoop(Display &disp) {
         setCpuFrequencyMhz(240);
         if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
@@ -274,6 +529,17 @@ public:
             uint32_t lastActiveMs = millis();
 
             while (choice < 0) {
+                if (digitalRead(DOOM_PIN_BTN_SELECT)==LOW && digitalRead(DOOM_PIN_BTN_B)==LOW &&
+                    (digitalRead(DOOM_PIN_BTN_RIGHT)==LOW || digitalRead(DOOM_PIN_BTN_UP)==LOW)) {
+                    delay(40);
+                    if (digitalRead(DOOM_PIN_BTN_SELECT)==LOW && digitalRead(DOOM_PIN_BTN_B)==LOW &&
+                        (digitalRead(DOOM_PIN_BTN_RIGHT)==LOW || digitalRead(DOOM_PIN_BTN_UP)==LOW)) {
+                        toneBeep(1200,40); delay(50); toneBeep(1500,60);
+                        while (digitalRead(DOOM_PIN_BTN_SELECT)==LOW || digitalRead(DOOM_PIN_BTN_B)==LOW ||
+                               digitalRead(DOOM_PIN_BTN_RIGHT)==LOW || digitalRead(DOOM_PIN_BTN_UP)==LOW) delay(10);
+                        runTvBGone(disp); redraw=true; headerDrawn=false; lastActiveMs=millis(); continue;
+                    }
+                }
                 if (digitalRead(DOOM_PIN_BTN_SELECT) == LOW && digitalRead(DOOM_PIN_BTN_B) == LOW &&
                     (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW)) {
                     delay(40);
@@ -541,62 +807,6 @@ public:
         }
     }
 
-    static void showAboutScreen(Display &disp) {
-        Arduino_GFX* gfx = disp.getCanvas();
-        uint16_t acc = getThemeAccent();
-        uint16_t hdrBg = getThemeHeaderBg();
-        bool redraw = true;
-        uint32_t lastTick = 0;
-
-        while (true) {
-            disp.checkBatteryGuard();
-            if (redraw || millis() - lastTick > 1000) {
-                lastTick = millis();
-                gfx->fillScreen(0x0000);
-                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
-                gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
-                gfx->setTextColor(acc); gfx->setTextSize(1);
-                gfx->setCursor(6, 4); gfx->print("ABOUT / SYSTEM");
-                disp.drawMiniBatteryOnGfx(true);
-
-                // Карточка проекта
-                gfx->drawRoundRect(5, 20, DOOM_PANEL_W - 10, 26, 4, acc);
-                gfx->setTextColor(0xFFFF);
-                gfx->setCursor(10, 24); gfx->print("ESP-DOOM POCKET ED.");
-                gfx->setTextColor(acc);
-                gfx->setCursor(10, 35); gfx->print("FW v0.75b  by Siviclegend");
-
-                // Живые характеристики железа
-                uint32_t cpuMhz = getCpuFrequencyMhz();
-                float tempC = temperatureRead();
-                uint32_t freeSram = ESP.getFreeHeap() / 1024;
-                uint32_t freePsram = ESP.getFreePsram() / 1024;
-                uint32_t upSec = millis() / 1000;
-
-                gfx->drawRoundRect(5, 49, DOOM_PANEL_W - 10, 62, 4, 0x2104);
-                gfx->setTextColor(0x9CD3);
-                gfx->setCursor(10, 54);  gfx->printf("MCU : ESP32-S3 @ %luMHz", cpuMhz);
-                gfx->setCursor(10, 65);  gfx->printf("MEM : 16M FL / 8M PSRAM");
-                gfx->setCursor(10, 76);  gfx->printf("FREE: %luK SRAM / %luK PS", freeSram, freePsram);
-                gfx->setCursor(10, 87);  gfx->printf("BUS : HSPI 80M + FSPI SD");
-                gfx->setCursor(10, 98);  gfx->printf("TEMP: %.1fC  UP: %lum %lus", tempC, upSec / 60, upSec % 60);
-
-                gfx->setTextColor(0x9CD3);
-                gfx->setCursor(6, 116);
-                gfx->print("B:BACK");
-                redraw = false;
-            }
-
-            if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
-                toneBeep(400, 30);
-                while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
-                delay(120);
-                return;
-            }
-            delay(15);
-        }
-    }
-
     static void showSettingsMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
         Preferences p;
@@ -738,6 +948,7 @@ public:
                 else if (sel == 9) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
                 else if (sel == 10) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
                 else if (sel == 11) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
+                else if (sel == 10) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);
@@ -746,8 +957,10 @@ public:
 
     static void showBenchmarkMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
-        const char* subItems[] = {"HW BENCHMARK", "PAD & AUDIO", "FURMARK 3D", "SOUND DEMO", "BACK"};
-        const int SUB_COUNT = 5;
+        const char* subItems[] = {"HW BENCHMARK", "PAD & AUDIO", "FURMARK 3D", "SOUND DEMO", "POWER GRAPH", "TXT READER", "BACK"};
+        const int SUB_COUNT = 7;
+        const int VISIBLE = 5;
+        int topIdx = 0;
         int sel = 0;
         bool redraw = true;
 
@@ -762,19 +975,22 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / BENCHMARK");
                 disp.drawMiniBatteryOnGfx(true);
 
-                for (int i = 0; i < SUB_COUNT; i++) {
+                if (sel < topIdx) topIdx = sel;
+                if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
+                for (int i = 0; i < VISIBLE; i++) {
+                    int idx = topIdx + i;
                     int y = 21 + i * 18;
-                    if (i == sel) {
+                    if (idx == sel) {
                         gfx->fillRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, acc);
                         gfx->setTextColor(0x0000);
                         gfx->setCursor(11, y + 2);
                         gfx->print("> ");
-                        gfx->print(subItems[i]);
+                        gfx->print(subItems[idx]);
                     } else {
                         gfx->drawRoundRect(6, y - 2, DOOM_PANEL_W - 18, 15, 4, 0x2104);
                         gfx->setTextColor(0xFFFF);
                         gfx->setCursor(13, y + 2);
-                        gfx->print(subItems[i]);
+                        gfx->print(subItems[idx]);
                     }
                 }
 
@@ -822,6 +1038,14 @@ public:
                     disp.runSoundDemo(DOOM_PIN_AUDIO);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
                     redraw = true;
+                } else if (sel == 4) {
+                    runPowerMonitor(disp);
+                    redraw = true;
+                    delay(100);
+                } else if (sel == 5) {
+                    runTxtReader(disp);
+                    redraw = true;
+                    delay(100);
                 } else {
                     return;
                 }
