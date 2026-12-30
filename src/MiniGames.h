@@ -1,3 +1,4 @@
+#include "SdManager.h"
 #include "Achievements.h"
 #include <IRremoteESP8266.h>
 #include <IRsend.h>
@@ -85,7 +86,6 @@ public:
         const int bw = 66, bh = 32;
         int prevX = bx, prevY = by;
 
-        disp.setSleepDim(true);
         disp.setSleepDim(true);
         setCpuFrequencyMhz(80);
         gfx->fillScreen(0x0000);
@@ -201,7 +201,7 @@ public:
         while (true) {
             disp.checkBatteryGuard();
             const IrTarget* codes = (mode == 0) ? tvCodes : projCodes;
-            const int TOTAL = (mode == 0) ? 15 : 26;
+            const int TOTAL = (mode == 0) ? 30 : 26;
 
             if (redraw) {
                 gfx->fillScreen(0x0000); gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
@@ -430,32 +430,53 @@ public:
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
                 File tf = SD.open(files[sel], FILE_READ);
                 if (tf) {
-                    std::vector<String> lines;
-                    String cur = "";
-                    size_t maxRead = tf.size() > 32768 ? 32768 : tf.size();
-                    for (size_t k = 0; k < maxRead; k++) {
-                        char c = (char)tf.read();
-                        if (c == '\r') continue;
-                        if (c == '\n') {
-                            lines.push_back(cur);
-                            cur = "";
-                        } else {
-                            cur += c;
-                            if (cur.length() >= 24) {
-                                lines.push_back(cur);
-                                cur = "";
+                    size_t maxRead = tf.size() > 65535 ? 65535 : tf.size();
+                    char* txtBuf = (char*)ps_malloc(maxRead + 16);
+                    if (!txtBuf) txtBuf = (char*)malloc(maxRead + 16);
+                    std::vector<uint16_t> lineStarts;
+                    std::vector<uint8_t> lineLens;
+                    if (txtBuf) {
+                        size_t nRead = tf.read((uint8_t*)txtBuf, maxRead);
+                        tf.close();
+                        size_t curStart = 0;
+                        uint8_t curLen = 0;
+                        for (size_t k = 0; k < nRead; k++) {
+                            char c = txtBuf[k];
+                            if (c == '\r') {
+                                if (curLen == 0) curStart = k + 1;
+                                continue;
+                            }
+                            if (c == '\n') {
+                                lineStarts.push_back((uint16_t)curStart);
+                                lineLens.push_back(curLen);
+                                curStart = k + 1;
+                                curLen = 0;
+                            } else {
+                                if (curLen == 0) curStart = k;
+                                curLen++;
+                                if (curLen >= 24) {
+                                    lineStarts.push_back((uint16_t)curStart);
+                                    lineLens.push_back(curLen);
+                                    curStart = k + 1;
+                                    curLen = 0;
+                                }
                             }
                         }
+                        if (curLen > 0) {
+                            lineStarts.push_back((uint16_t)curStart);
+                            lineLens.push_back(curLen);
+                        }
+                    } else {
+                        tf.close();
                     }
-                    if (cur.length() > 0) lines.push_back(cur);
-                    tf.close();
-                    if (lines.empty()) lines.push_back("(EMPTY FILE)");
 
+                    int totalLines = (int)lineStarts.size();
                     int lineOff = 0;
                     const int PAGE_LINES = 10;
-                    int maxOff = (int)lines.size() - PAGE_LINES;
+                    int maxOff = totalLines - PAGE_LINES;
                     if (maxOff < 0) maxOff = 0;
                     bool rPage = true;
+                    char lineTmp[28];
 
                     while (true) {
                         disp.checkBatteryGuard();
@@ -467,12 +488,22 @@ public:
                             String title = files[sel].substring(1);
                             if (title.length() > 16) title = title.substring(0, 15) + "~";
                             gfx->setCursor(4, 3); gfx->print(title);
-                            gfx->setCursor(116, 3); gfx->printf("%d/%d", lineOff + 1, (int)lines.size());
+                            gfx->setCursor(116, 3); gfx->printf("%d/%d", totalLines > 0 ? lineOff + 1 : 0, totalLines);
 
-                            for (int r = 0; r < PAGE_LINES && (lineOff + r) < (int)lines.size(); r++) {
+                            if (totalLines == 0) {
                                 gfx->setTextColor(0xFFFF);
-                                gfx->setCursor(4, 18 + r * 10);
-                                gfx->print(lines[lineOff + r]);
+                                gfx->setCursor(4, 18);
+                                gfx->print("(EMPTY FILE)");
+                            } else {
+                                for (int r = 0; r < PAGE_LINES && (lineOff + r) < totalLines; r++) {
+                                    uint8_t l = lineLens[lineOff + r];
+                                    if (l > 24) l = 24;
+                                    memcpy(lineTmp, txtBuf + lineStarts[lineOff + r], l);
+                                    lineTmp[l] = '\0';
+                                    gfx->setTextColor(0xFFFF);
+                                    gfx->setCursor(4, 18 + r * 10);
+                                    gfx->print(lineTmp);
+                                }
                             }
                             if (maxOff > 0) {
                                 gfx->drawRect(DOOM_PANEL_W - 4, 16, 3, 100, 0x2104);
@@ -499,6 +530,7 @@ public:
                         }
                         delay(15);
                     }
+                    if (txtBuf) free(txtBuf);
                 }
                 redraw = true;
             }
@@ -520,7 +552,7 @@ public:
                 disp.drawMiniBatteryOnGfx(true);
                 gfx->drawRoundRect(5,20,DOOM_PANEL_W-10,26,4,acc);
                 gfx->setTextColor(0xFFFF); gfx->setCursor(10,24); gfx->print("ESP-DOOM POCKET ED.");
-                gfx->setTextColor(acc); gfx->setCursor(10,35); gfx->print("FW v0.8b   by Siviclegend");
+                gfx->setTextColor(acc); gfx->setCursor(10,35); gfx->print("FW v1.0   by Siviclegend");
                 gfx->drawRoundRect(5,49,DOOM_PANEL_W-10,62,4,0x2104);
                 gfx->setTextColor(0x9CD3);
                 gfx->setCursor(10,54); gfx->printf("MCU : ESP32-S3 @ %luMHz", getCpuFrequencyMhz());
@@ -563,21 +595,6 @@ public:
                         while (digitalRead(DOOM_PIN_BTN_SELECT)==LOW || digitalRead(DOOM_PIN_BTN_B)==LOW ||
                                digitalRead(DOOM_PIN_BTN_RIGHT)==LOW || digitalRead(DOOM_PIN_BTN_UP)==LOW) delay(10);
                         runTvBGone(disp); redraw=true; headerDrawn=false; lastActiveMs=millis(); continue;
-                    }
-                }
-                if (digitalRead(DOOM_PIN_BTN_SELECT) == LOW && digitalRead(DOOM_PIN_BTN_B) == LOW &&
-                    (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW)) {
-                    delay(40);
-                    if (digitalRead(DOOM_PIN_BTN_SELECT) == LOW && digitalRead(DOOM_PIN_BTN_B) == LOW &&
-                        (digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW)) {
-                        toneBeep(1200, 40); delay(50); toneBeep(1500, 60);
-                        while (digitalRead(DOOM_PIN_BTN_SELECT) == LOW || digitalRead(DOOM_PIN_BTN_B) == LOW ||
-                               digitalRead(DOOM_PIN_BTN_RIGHT) == LOW || digitalRead(DOOM_PIN_BTN_UP) == LOW) delay(10);
-                        runTvBGone(disp);
-                        redraw = true;
-                        headerDrawn = false;
-                        lastActiveMs = millis();
-                        continue;
                     }
                 }
                 disp.checkBatteryGuard();
@@ -848,7 +865,7 @@ public:
         const char* sleepNames[6] = {"OFF", "10s", "15s", "20s", "25s", "30s"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 14;
+        const int SET_COUNT = 15;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -866,22 +883,23 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[14][26];
+                char rows[15][26];
                 snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
                 snprintf(rows[1], 26, "SLEEP    : %s", sleepNames[sleepModeRef() % 6]);
                 static const char* blNames[5] = {"20% (NIGHT)", "40% (LOW)", "60% (MED)", "80% (HIGH)", "100% (MAX)"};
                 snprintf(rows[2], 26, "SPI CLK  : %s", spiNames[spiId]);
                 snprintf(rows[3], 26, "BRIGHT   : %s", blNames[disp.getBacklightId() % 5]);
                 snprintf(rows[4], 26, "SD CARD  : %s", sdEnabledRef() ? "ON (SPI)" : "OFF");
-                snprintf(rows[5], 26, "THEME    : %s", getThemeName());
-                snprintf(rows[6], 26, "DISPLAY  : %s", scrNames[scrId]);
-                snprintf(rows[7], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
-                snprintf(rows[8], 26, "INVERT   : %s", inv ? "ON" : "OFF");
-                snprintf(rows[9], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
-                snprintf(rows[10], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[11], 26, "TROPHIES (%d/%d)", Achievements::unlockedCount(), TR_COUNT);
-                snprintf(rows[12], 26, "ABOUT CONSOLE");
-                snprintf(rows[13], 26, "BACK");
+                snprintf(rows[5], 26, "SD READER");
+                snprintf(rows[6], 26, "THEME    : %s", getThemeName());
+                snprintf(rows[7], 26, "DISPLAY  : %s", scrNames[scrId]);
+                snprintf(rows[8], 26, "ROTATION : %s", (rot == 1) ? "0 DEG" : "180 DEG");
+                snprintf(rows[9], 26, "INVERT   : %s", inv ? "ON" : "OFF");
+                snprintf(rows[10], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
+                snprintf(rows[11], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
+                snprintf(rows[12], 26, "TROPHIES (%d/%d)", Achievements::unlockedCount(), TR_COUNT);
+                snprintf(rows[13], 26, "ABOUT CONSOLE");
+                snprintf(rows[14], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -954,8 +972,13 @@ public:
                     bool& sdOn = sdEnabledRef(); sdOn = !sdOn;
                     Preferences sp; sp.begin("sys_cfg", false); sp.putBool("sd_en", sdOn); sp.end();
                     toneBeep(940, 35); redraw = true;
-                } else if (sel == 5) { cycleThemeIndex(); toneBeep(980, 35); redraw = true; }
-                else if (sel == 6) {
+                } else if (sel == 5) {
+                    toneBeep(880, 35);
+                    SdManager::runExplorer(disp, sdEnabledRef(), getThemeAccent(), getThemeHeaderBg());
+                    redraw = true; delay(100);
+                } else if (sel == 6) {
+                    cycleThemeIndex(); toneBeep(980, 35); redraw = true;
+                } else if (sel == 7) {
                     int picked = selectOptionPopup(disp, "SELECT DISPLAY", scrNames, 4, scrId);
                     if (picked >= 0 && picked != scrId) {
                         scrId = (uint8_t)picked;
@@ -969,12 +992,12 @@ public:
                         ESP.restart();
                     }
                     redraw = true;
-                } else if (sel == 7) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
-                else if (sel == 8) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
-                else if (sel == 9) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
-                else if (sel == 10) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
-                else if (sel == 11) { toneBeep(880, 35); Achievements::showTrophiesScreen(disp, getThemeAccent(), getThemeHeaderBg()); redraw = true; delay(120); }
-                else if (sel == 12) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
+                } else if (sel == 8) { rot = (rot == 1) ? 3 : 1; disp.setRotationMode(rot); toneBeep(880, 40); redraw = true; }
+                else if (sel == 9) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
+                else if (sel == 10) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
+                else if (sel == 11) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
+                else if (sel == 12) { toneBeep(880, 35); Achievements::showTrophiesScreen(disp, getThemeAccent(), getThemeHeaderBg()); redraw = true; delay(120); }
+                else if (sel == 13) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);
@@ -983,8 +1006,8 @@ public:
 
     static void showBenchmarkMenu(Display &disp) {
         auto* gfx = disp.getCanvas();
-        const char* subItems[] = {"HW BENCHMARK", "PAD & AUDIO", "FURMARK 3D", "SOUND DEMO", "POWER GRAPH", "TXT READER", "BACK"};
-        const int SUB_COUNT = 7;
+        const char* subItems[] = {"HW BENCHMARK", "PAD & AUDIO", "FURMARK 3D", "SOUND DEMO", "POWER GRAPH", "BACK"};
+        const int SUB_COUNT = 6;
         const int VISIBLE = 5;
         int topIdx = 0;
         int sel = 0;
@@ -1068,10 +1091,6 @@ public:
                     redraw = true;
                 } else if (sel == 4) {
                     runPowerMonitor(disp);
-                    redraw = true;
-                    delay(100);
-                } else if (sel == 5) {
-                    runTxtReader(disp);
                     redraw = true;
                     delay(100);
                 } else {
@@ -1241,9 +1260,11 @@ private:
                 }
             }
 
-            // Отправляем только область дороги (114x128), не трогая текст справа!
-            for (int y = 0; y < 128; y++)
-                gfx->draw16bitRGBBitmap(0, y, fb + y * DOOM_PANEL_W, 114, 1);
+            // Упаковываем область дороги (114x128) и отправляем ОДНОЙ DMA-транзакцией SPI!
+            uint16_t* pack = fb + 128 * DOOM_PANEL_W - 114 * 128;
+            for (int y = 127; y >= 0; y--)
+                memmove(pack + y * 114, fb + y * DOOM_PANEL_W, 114 * sizeof(uint16_t));
+            gfx->draw16bitRGBBitmap(0, 0, pack, 114, 128);
 
             if (score != lastScore) {
                 gfx->fillRect(117, 22, 40, 10, 0x0000);
@@ -1254,6 +1275,7 @@ private:
             }
 
             if (crashed) {
+                if (DOOM_PIN_AUDIO >= 0) ledcWrite(DOOM_PIN_AUDIO, 0);
                 if (best > loadBest("racer")) saveBest("racer", best);
                     if (best >= 50) Achievements::unlock(TR_RACER, &disp);
                 toneBeep(120, 350);

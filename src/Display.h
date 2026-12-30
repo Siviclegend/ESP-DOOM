@@ -34,6 +34,55 @@ class Display : public IDoomDisplay
         }
     }
 
+    volatile int _cachedBatPct = 100;
+    volatile float _cachedBatVolts = 4.10f;
+    TaskHandle_t _batTaskHandle = nullptr;
+
+    static void core0BatteryWorker(void* param)
+    {
+        Display* self = (Display*)param;
+        int strikes = 0;
+        while (true)
+        {
+            uint32_t mvSum = 0;
+            for (int i = 0; i < 8; i++) mvSum += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
+            float vBat = (mvSum / 8.0f) * 2.039f / 1000.0f;
+
+            int pct = (int)((vBat - 3.40f) * 100.0f / (4.18f - 3.40f));
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+
+            self->_cachedBatVolts = vBat;
+            self->_cachedBatPct = pct;
+
+            if (vBat > 2.5f && vBat < 3.45f && self->_curPwm > 88) {
+                self->writeBacklightPwm(88);
+            }
+
+            if (vBat > 1.50f && vBat < 3.30f) {
+                strikes++;
+                if (strikes >= 2) {
+                    if (self->_gfx) {
+                        self->_gfx->fillScreen(0x0000);
+                        self->_gfx->setTextColor(0xF800);
+                        self->_gfx->setTextSize(1);
+                        self->_gfx->setCursor(18, 52);
+                        self->_gfx->printf("LOW BATTERY: %.2fV", vBat);
+                        self->_gfx->setTextColor(0xFFFF);
+                        self->_gfx->setCursor(22, 68);
+                        self->_gfx->print("POWER OFF (SLEEP)");
+                    }
+                    delay(2500);
+                    if (DOOM_PIN_LCD_BLK >= 0) digitalWrite(DOOM_PIN_LCD_BLK, LOW);
+                    esp_deep_sleep_start();
+                }
+            } else {
+                strikes = 0;
+            }
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
+    }
+
 public:
     bool begin() override
     {
@@ -86,6 +135,7 @@ public:
             _fb = (uint16_t *)heap_caps_malloc(DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t), MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
 
         memset(_fb, 0, DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+        if (_fb && !_batTaskHandle) xTaskCreatePinnedToCore(core0BatteryWorker, "bat_c0", 2048, this, 1, &_batTaskHandle, 0);
         return _fb != nullptr;
     }
 
@@ -102,9 +152,6 @@ public:
         static uint32_t lastFpsMs = 0;
         static int fps = 0;
 
-        static uint32_t lastBatMs = 0;
-        static int batPct = 100;
-
         frames++;
         uint32_t now = millis();
         if (now - lastFpsMs >= 1000)
@@ -114,24 +161,9 @@ public:
             lastFpsMs = now;
         }
 
-        if (now - lastBatMs >= 2000 || lastBatMs == 0)
-        {
-            lastBatMs = now;
-            // Усредняем 8 замеров в милливольтах (на делитель 1:2 умножаем на 2)
-            uint32_t mvSum = 0;
-            for (int i = 0; i < 8; i++) mvSum += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
-            float vBat = (mvSum / 8.0f) * 2.039f / 1000.0f;
-
-            // Линейная шкала от 3.40 В (0%) до 4.18 В (100%)
-            int pct = (int)((vBat - 3.40f) * 100.0f / (4.18f - 3.40f));
-            if (pct < 0) pct = 0;
-            if (pct > 100) pct = 100;
-            batPct = pct;
-        }
-
         drawFpsToBuffer(fps);
-        drawBatToBuffer(batPct);
-        if (_scrMode == 0) { delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
+        drawBatToBuffer(_cachedBatPct);
+        if (_scrMode == 0) { _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H); }
         else presentBuffer(_fb);
     }
 
@@ -540,12 +572,7 @@ public:
         if (!force && (now - lastDraw < 2000) && lastDraw != 0) return;
         lastDraw = now;
 
-        uint32_t mvSum = 0;
-        for (int i = 0; i < 8; i++) mvSum += analogReadMilliVolts(DOOM_PIN_BAT_ADC);
-        float vBat = (mvSum / 8.0f) * 2.039f / 1000.0f;
-        int pct = (int)((vBat - 3.40f) * 100.0f / (4.18f - 3.40f));
-        if (pct < 0) pct = 0;
-        if (pct > 100) pct = 100;
+        int pct = _cachedBatPct;
 
         int x0 = DOOM_PANEL_W - 11;
         int y0 = 2;
@@ -657,7 +684,7 @@ public:
             drawTextToFb(63, 62, "by X99", 0x0000, 1);
             drawTextToFb(62, 61, "by X99", 0x07E0, 1);
 
-            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             delay(25);
         }
 
@@ -1008,7 +1035,7 @@ public:
             drawStrToFb(6, 5, (trackIdx == 0) ? "1/2: DOOM E1M1" : "2/2: TETRIS THEME", 0x07E0);
             drawStrToFb(6, 118, "L/R:TRACK        B:EXIT", 0xFFE0);
 
-            delayMicroseconds(15); _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
+            _gfx->draw16bitRGBBitmap(0, 0, _fb, DOOM_PANEL_W, DOOM_PANEL_H);
             checkBatteryGuard();
             delay(18);
         }
@@ -1109,7 +1136,7 @@ public:
 
     Arduino_GFX* getCanvas() { return _gfx; }
     uint16_t* getBuffer() { return _fb; }
-    void flush() { if (_gfx && _fb) { delayMicroseconds(15); presentBuffer(_fb); } }
+    void flush() { if (_gfx && _fb) { presentBuffer(_fb); } }
     int width()  const override { return DOOM_PANEL_W; }
     int height() const override { return DOOM_PANEL_H; }
 
