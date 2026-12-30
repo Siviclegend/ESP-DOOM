@@ -1,3 +1,4 @@
+#include "mbedtls/base64.h"
 #pragma once
 #include <Arduino.h>
 #include <WiFi.h>
@@ -63,10 +64,13 @@ public:
 
     static void showBmpOnScreen(Display &disp, const String &path) {
         auto* gfx = disp.getCanvas(); uint16_t* fb = disp.getBuffer();
-        File f = SD.open(path, FILE_READ); if (!f) return;
+        File f = SD.open(path, FILE_READ);
+        if (!f) { gfx->fillScreen(0x0000); gfx->setTextColor(0xF800); gfx->setCursor(10, 56); gfx->print("ERR: OPEN FAIL"); delay(1500); return; }
         uint8_t hdr[54];
-        if (f.read(hdr, 54) != 54 || hdr[0] != 'B' || hdr[1] != 'M') {
-            f.close(); gfx->fillScreen(0x0000); gfx->setTextColor(0xF800); gfx->setCursor(18, 56); gfx->print("INVALID BMP (24-BIT)"); delay(1200); return;
+        size_t rd = f.read(hdr, 54);
+        if (rd != 54 || hdr[0] != 'B' || hdr[1] != 'M') {
+            f.close(); gfx->fillScreen(0x0000); gfx->setTextColor(0xF800); gfx->setCursor(10, 56);
+            gfx->printf("NOT BMP: %uB %02X%02X", (unsigned)rd, hdr[0], hdr[1]); delay(2000); return;
         }
         uint32_t dataOff = *(uint32_t*)&hdr[10];
         int32_t bmpW = *(int32_t*)&hdr[18], bmpH = *(int32_t*)&hdr[22];
@@ -76,6 +80,7 @@ public:
         bool flip = (bmpH > 0); int absH = abs(bmpH), rowStride = ((bmpW * 3 + 3) & ~3);
         uint8_t* rowBuf = (uint8_t*)malloc(rowStride); if (!rowBuf) { f.close(); return; }
         memset(fb, 0, DOOM_PANEL_W * DOOM_PANEL_H * sizeof(uint16_t));
+        static const uint8_t bayer[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
         for (int dy = 0; dy < DOOM_PANEL_H; dy++) {
             int sy = (dy * absH) / DOOM_PANEL_H;
             f.seek(dataOff + (uint32_t)(flip ? (absH - 1 - sy) : sy) * rowStride);
@@ -83,7 +88,11 @@ public:
             uint16_t* dstRow = fb + dy * DOOM_PANEL_W;
             for (int dx = 0; dx < DOOM_PANEL_W; dx++) {
                 int p = ((dx * bmpW) / DOOM_PANEL_W) * 3;
-                dstRow[dx] = ((rowBuf[p + 2] & 0xF8) << 8) | ((rowBuf[p + 1] & 0xFC) << 3) | (rowBuf[p] >> 3);
+                int d = bayer[dy & 3][dx & 3] >> 1;
+                int r = min(255, (int)rowBuf[p + 2] + (d >> 1));
+                int g = min(255, (int)rowBuf[p + 1] + (d >> 2));
+                int b = min(255, (int)rowBuf[p] + (d >> 1));
+                dstRow[dx] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
             }
         }
         free(rowBuf); f.close(); disp.flush();
@@ -146,7 +155,18 @@ public:
         gfx->setTextColor(acc); gfx->setTextSize(1); gfx->setCursor(6, 4); gfx->print("WIFI SD UPLOADER");
         gfx->setTextColor(0xFFE0); gfx->setCursor(10, 48); gfx->print("STARTING WIFI AP...");
 
-        WiFi.mode(WIFI_AP); WiFi.softAP("ESP-DOOM-SD", "12345678");
+        WiFi.persistent(false);
+        WiFi.disconnect(true, true);
+        WiFi.mode(WIFI_OFF);
+        delay(100);
+        WiFi.mode(WIFI_AP);
+        delay(150);
+        WiFi.setSleep(false);
+        WiFi.softAPbandwidth(WIFI_BW_HT20);
+        WiFi.setTxPower(WIFI_POWER_17dBm);
+        WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
+        WiFi.softAP("ESP-DOOM-SD", "12345678", 1, 0, 4);
+        delay(200);
         IPAddress ip = WiFi.softAPIP();
         WebServer server(80);
         static File upFile; static String lastUploaded = "NONE"; static uint32_t upCount = 0;
@@ -167,44 +187,148 @@ button{background:#0f8;color:#000;font-weight:bold;cursor:pointer}</style></head
             html += R"raw(</p><script>
 async function send(){
  const inp=document.getElementById('f'),st=document.getElementById('st');
- if(!inp.files.length)return; const file=inp.files[0]; const fd=new FormData();
- if(file.type.startsWith('image/') && !file.name.toLowerCase().endsWith('.bmp')){
-  st.innerText='Converting to 160x128 BMP...';
-  const img=new Image(); img.src=URL.createObjectURL(file); await img.decode();
-  const c=document.createElement('canvas'); c.width=160; c.height=128;
-  const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,160,128);
-  const d=ctx.getImageData(0,0,160,128).data;
-  const buf=new ArrayBuffer(54+160*128*3),v=new DataView(buf),u=new Uint8Array(buf);
-  u[0]=66;u[1]=77;v.setUint32(2,buf.byteLength,true);v.setUint32(10,54,true);
-  v.setUint32(14,40,true);v.setInt32(18,160,true);v.setInt32(22,128,true);
-  v.setUint16(26,1,true);v.setUint16(28,24,true);
-  let p=54;
-  for(let y=127;y>=0;y--)for(let x=0;x<160;x++){const i=(y*160+x)*4;u[p++]=d[i+2];u[p++]=d[i+1];u[p++]=d[i];}
-  const base=file.name.replace(/\.[^.]+$/,'').slice(0,15)+'.bmp';
-  fd.append('file',new Blob([buf],{type:'image/bmp'}),base);
- } else { fd.append('file',file,file.name); }
- st.innerText='Uploading...'; await fetch('/upload',{method:'POST',body:fd}); location.reload();
+ if(!inp.files.length){st.innerText='Select file first!';return;}
+ const file=inp.files[0], low=file.name.toLowerCase();
+ const isImg=file.type.indexOf('image/')===0 || low.endsWith('.jpg') || low.endsWith('.jpeg') || low.endsWith('.png') || low.endsWith('.webp');
+ if(isImg && !low.endsWith('.bmp')){
+  try{
+   st.innerText='Decoding image...';
+   const img=new Image();
+   img.src=URL.createObjectURL(file);
+   if(img.decode) await img.decode(); else await new Promise((ok,err)=>{img.onload=ok;img.onerror=err;});
+   const c=document.createElement('canvas'); c.width=160; c.height=128;
+   const ctx=c.getContext('2d');
+   ctx.fillStyle='#000'; ctx.fillRect(0,0,160,128);
+   const sc=Math.min(160/img.width, 128/img.height);
+   const nw=Math.round(img.width*sc), nh=Math.round(img.height*sc);
+   ctx.drawImage(img, Math.floor((160-nw)/2), Math.floor((128-nh)/2), nw, nh);
+   const d=ctx.getImageData(0,0,160,128).data;
+   const bgr=new Uint8Array(160*128*3);
+   let p=0;
+   for(let y=127;y>=0;y--) for(let x=0;x<160;x++){const i=(y*160+x)*4; bgr[p++]=d[i+2]; bgr[p++]=d[i+1]; bgr[p++]=d[i];}
+   const base='pic_'+String(Date.now()).slice(-5)+'.bmp';
+   const step=15360;
+   for(let part=0;part<4;part++){
+    st.innerText='Uploading '+(part+1)+'/4...';
+    const sub=bgr.subarray(part*step,(part+1)*step);
+    let bin=''; for(let k=0;k<sub.length;k+=4096) bin+=String.fromCharCode.apply(null,sub.subarray(k,k+4096));
+    const r=await fetch('/upload_b64?name='+encodeURIComponent(base)+'&part='+part,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'d='+encodeURIComponent(btoa(bin))});
+    const txt=await r.text();
+    if(!txt.startsWith('P'+part+':15360')){st.innerText='Fail '+txt;return;}
+   }
+   st.innerText='OK: 61494B!';
+   setTimeout(()=>location.reload(),700);
+  }catch(e){ st.innerText='Err: '+e; }
+ } else {
+  const fd=new FormData();
+  const dot=file.name.lastIndexOf('.');
+  const ext=dot>=0?file.name.slice(dot).toLowerCase():'.bin';
+  const base='file_'+String(Date.now()).slice(-5)+ext;
+  fd.append('file',file,base);
+  st.innerText='Uploading...';
+  const r=await fetch('/upload',{method:'POST',body:fd});
+  st.innerText=await r.text();
+  setTimeout(()=>location.reload(),800);
+ }
 }
 async function sendTxt(){
  const txt=document.getElementById('tt').value,st=document.getElementById('st');
  if(!txt.trim())return;
  let nm=(document.getElementById('tn').value.trim()||'note.txt').replace(/[\\/:*?"<>|]/g,'_');
  if(!nm.toLowerCase().endsWith('.txt'))nm+='.txt';
- const fd=new FormData(); fd.append('file',new Blob([txt],{type:'text/plain;charset=utf-8'}),nm);
- st.innerText='Saving text...'; await fetch('/upload',{method:'POST',body:fd}); location.reload();
+ const fd=new FormData();
+ fd.append('file',new Blob([txt],{type:'text/plain;charset=utf-8'}),nm);
+ st.innerText='Saving text...';
+ const r=await fetch('/upload',{method:'POST',body:fd});
+ st.innerText=await r.text();
+ setTimeout(()=>location.reload(),800);
 }
 </script></body></html>)raw";
             server.send(200, "text/html", html);
         });
 
-        server.on("/upload", HTTP_POST, [&]() { server.sendHeader("Location", "/"); server.send(303); redraw = true; }, [&]() {
+                server.on("/upload_raw", HTTP_POST, [&]() {
+            String fn = server.hasArg("name") ? server.arg("name") : "file.bin";
+            int sl = max(fn.lastIndexOf('/'), fn.lastIndexOf('\\'));
+            if (sl >= 0) fn = fn.substring(sl + 1);
+            if (!fn.startsWith("/")) fn = "/" + fn;
+            if (SD.exists(fn)) SD.remove(fn);
+            File wf = SD.open(fn, FILE_WRITE);
+            size_t totalLen = server.clientContentLength();
+            size_t wr = 0;
+            if (wf) {
+                String pre = server.arg("plain");
+                if (pre.length() > 0) wr += wf.write((const uint8_t*)pre.c_str(), pre.length());
+                WiFiClient cl = server.client();
+                uint8_t buf[1024];
+                uint32_t t0 = millis();
+                while (wr < totalLen && (cl.connected() || cl.available()) && (millis() - t0 < 5000)) {
+                    int av = cl.available();
+                    if (av > 0) {
+                        int n = cl.read(buf, min((size_t)av, sizeof(buf)));
+                        if (n > 0) { wr += wf.write(buf, n); t0 = millis(); }
+                    } else {
+                        delay(1);
+                    }
+                }
+                wf.close();
+                if (wr > 0) {
+                    upCount++;
+                    lastUploaded = fn.substring(1) + " (" + String(wr) + "B)";
+                    redraw = true;
+                }
+            }
+            server.send(200, "text/plain", "OK:" + String(wr) + "/" + String(totalLen));
+        });
+
+        static size_t lastUpBytes = 0;
+                server.on("/upload_b64", HTTP_POST, [&]() {
+            String fn = server.hasArg("name") ? server.arg("name") : "pic.bmp";
+            int sl = max(fn.lastIndexOf('/'), fn.lastIndexOf('\\'));
+            if (sl >= 0) fn = fn.substring(sl + 1);
+            if (!fn.startsWith("/")) fn = "/" + fn;
+            int part = server.hasArg("part") ? server.arg("part").toInt() : 0;
+            String b64 = server.hasArg("d") ? server.arg("d") : server.arg("plain");
+            size_t outLen = 0, wr = 0;
+            if (b64.length() > 0) {
+                size_t maxOut = (b64.length() * 3) / 4 + 16;
+                uint8_t* raw = (uint8_t*)malloc(maxOut);
+                if (raw) {
+                    if (mbedtls_base64_decode(raw, maxOut, &outLen, (const unsigned char*)b64.c_str(), b64.length()) == 0 && outLen > 0) {
+                        if (part == 0) {
+                            if (SD.exists(fn)) SD.remove(fn);
+                            File wf = SD.open(fn, FILE_WRITE);
+                            if (wf) {
+                                uint8_t hdr[54] = {66,77, 54,240,0,0, 0,0,0,0, 54,0,0,0, 40,0,0,0, 160,0,0,0, 128,0,0,0, 1,0, 24,0};
+                                wf.write(hdr, 54);
+                                wf.close();
+                            }
+                        }
+                        File wf = SD.open(fn, FILE_APPEND);
+                        if (wf) {
+                            wr = wf.write(raw, outLen);
+                            wf.close();
+                            if (part == 3) {
+                                upCount++;
+                                lastUploaded = fn.substring(1);
+                                redraw = true;
+                            }
+                        }
+                    }
+                    free(raw);
+                }
+            }
+            server.send(200, "text/plain", "P" + String(part) + ":" + String(wr));
+        });
+
+        server.on("/upload", HTTP_POST, [&]() { server.send(200, "text/plain", "OK:" + String(lastUpBytes) + "B"); redraw = true; }, [&]() {
             HTTPUpload& upload = server.upload();
             if (upload.status == UPLOAD_FILE_START) {
                 String fn = upload.filename; int sl = max(fn.lastIndexOf('/'), fn.lastIndexOf('\\'));
                 if (sl >= 0) fn = fn.substring(sl + 1);
                 if (!fn.startsWith("/")) fn = "/" + fn;
                 if (SD.exists(fn)) SD.remove(fn);
-                upFile = SD.open(fn, FILE_WRITE); lastUploaded = fn.substring(1);
+                upFile = SD.open(fn, FILE_WRITE); lastUploaded = fn.substring(1); lastUpBytes = 0;
             } else if (upload.status == UPLOAD_FILE_WRITE && upFile) upFile.write(upload.buf, upload.currentSize);
             else if (upload.status == UPLOAD_FILE_END && upFile) { upFile.close(); upCount++; }
         });
@@ -253,7 +377,8 @@ async function sendTxt(){
                     if (!f.isDirectory()) {
                         String raw = String(f.name()); int sl = raw.lastIndexOf('/');
                         String base = (sl >= 0) ? raw.substring(sl + 1) : raw;
-                        if (!base.startsWith(".")) files.push_back("/" + base);
+                        String low = base; low.toLowerCase();
+                        if (!base.startsWith(".") && !low.endsWith(".wad")) files.push_back("/" + base);
                     }
                     f = root.openNextFile();
                 }

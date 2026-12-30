@@ -87,7 +87,7 @@ static SPIClass sdSPI(FSPI);
 static void syncSdCardState() {
     if (MiniGames::sdEnabledRef() && !sdOk) {
         sdSPI.begin(DOOM_PIN_SD_SCK, DOOM_PIN_SD_MISO, DOOM_PIN_SD_MOSI, DOOM_PIN_SD_CS);
-        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 40000000);
+        sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
         if (!sdOk) {
             SD.end();
             sdOk = SD.begin(DOOM_PIN_SD_CS, sdSPI, 20000000);
