@@ -1,3 +1,6 @@
+#include "Achievements.h"
+#include <IRremoteESP8266.h>
+#include <IRsend.h>
 #include <SD.h>
 #pragma once
 #include <Arduino.h>
@@ -122,109 +125,130 @@ public:
         }
     }
 
-    static void irMark(uint32_t us) {
-        ledcWrite(DOOM_PIN_IR, 128);
-        delayMicroseconds(us);
-    }
-
-    static void irSpace(uint32_t us) {
-        ledcWrite(DOOM_PIN_IR, 0);
-        delayMicroseconds(us);
-    }
-
-    static void sendNecIr(uint32_t code, bool samsung = false) {
-        irMark(samsung ? 4500 : 9000);
-        irSpace(4500);
-        for (int i = 31; i >= 0; i--) {
-            irMark(560);
-            irSpace(((code >> i) & 1) ? 1690 : 560);
-        }
-        irMark(560);
-        irSpace(0);
-    }
-
-    static void sendSonyIr(uint16_t code, uint8_t bits = 12) {
-        for (int r = 0; r < 3; r++) {
-            irMark(2400);
-            irSpace(600);
-            for (int i = 0; i < bits; i++) {
-                irMark(((code >> i) & 1) ? 1200 : 600);
-                irSpace(600);
-            }
-            delay(25);
-        }
-    }
-
     static void runTvBGone(Display &disp) {
+        Achievements::unlock(TR_HACKER, &disp);
         Arduino_GFX* gfx = disp.getCanvas();
-        uint16_t acc = getThemeAccent();
-        uint16_t hdrBg = getThemeHeaderBg();
-        ledcAttach(DOOM_PIN_IR, 38000, 8);
-        ledcWrite(DOOM_PIN_IR, 0);
+        uint16_t acc = getThemeAccent(), hdrBg = getThemeHeaderBg();
+        IRsend irsend(DOOM_PIN_IR);
+        irsend.begin();
 
-        struct IrTarget { const char* brand; uint8_t proto; uint32_t code; };
-        static const IrTarget codes[] = {
-            {"SAMSUNG",      1, 0xE0E040BF},
-            {"LG / NEC",     0, 0x20DF10EF},
-            {"SONY SIRC",    2, 0xA90},
+        struct IrTarget { const char* brand; uint8_t proto; uint64_t code; };
+        static const IrTarget tvCodes[] = {
+            {"SONY 12B",     2, 0xA90},
+            {"SONY 15B",     3, 0xA90},
+            {"SONY 20B",     4, 0xA90},
+            {"SONY OFF",     2, 0xF50},
+            {"SAMSUNG 1",    1, 0xE0E040BF},
+            {"SAMSUNG OFF",  1, 0xE0E019E6},
+            {"LG / NEC 1",   0, 0x20DF10EF},
+            {"LG OFF",       0, 0x20DFA35C},
             {"XIAOMI / MI",  0, 0x807F02FD},
+            {"XIAOMI ALT",   0, 0x04FB4AB5},
             {"TCL / ROKU",   0, 0x57E3E817},
-            {"HISENSE",      0, 0x00FDB04F},
-            {"HAIER",        0, 0x08F71FE0},
-            {"PANASONIC",    0, 0x40040100},
-            {"PHILIPS",      0, 0x00FF00FF},
-            {"BBK / DEXP",   0, 0x00FF48B7},
+            {"TCL ALT",      0, 0xF00F48B7},
+            {"HISENSE 1",    0, 0x00FDB04F},
+            {"HISENSE 2",    0, 0x00BF00FF},
+            {"HAIER 1",      0, 0x08F71FE0},
+            {"HAIER 2",      0, 0x1818807F},
+            {"SBER / YANDEX",0, 0x00FF00FF},
+            {"DEXP / DNS",   0, 0x00FF48B7},
+            {"DEXP ALT",     0, 0x40BF48B7},
+            {"BBK",          0, 0x00FF02FD},
+            {"SUPRA/MYSTERY",0, 0x00FF12ED},
+            {"HYUNDAI/TELEF",0, 0x02FD48B7},
+            {"PANASONIC",    5, 0x40040100BCBD},
+            {"PHILIPS RC5",  6, 0x0C},
+            {"PHILIPS NEC",  0, 0x00FF00FF},
             {"TOSHIBA",      0, 0x02FD48B7},
-            {"SHARP",        0, 0x555AF148},
-            {"EPSON PROJ",   0, 0xC1AA09F6},
-            {"EPSON PROJ 2", 0, 0xC1AA09F6},
-            {"BENQ PROJ",    0, 0x000C40BF},
-            {"BENQ PROJ 2",  0, 0x000C40BF},
-            {"ACER PROJ",    0, 0x10C8E11E},
-            {"ACER PROJ 2",  0, 0x10C8E11E},
-            {"OPTOMA PROJ",  0, 0x32CD02FD},
-            {"OPTOMA 2",     0, 0x32CD02FD},
-            {"VIEWSONIC",    0, 0xF70802FD},
-            {"NEC PROJ",     0, 0x18E710EF}
+            {"SHARP",        7, 0x41A2},
+            {"JVC",          0, 0xC5E8},
+            {"GRUNDIG",      0, 0x00FF807F},
+            {"VIZIO",        0, 0x20DF10EF}
         };
-        const int TOTAL = sizeof(codes) / sizeof(codes[0]);
+        static const IrTarget projCodes[] = {
+            {"EPSON A1",     0, 0xC1AA09F6},
+            {"EPSON A2",     0, 0xC1AA09F6},
+            {"EPSON OFF",    0, 0xC1AA8976},
+            {"BENQ A1",      0, 0x000C40BF},
+            {"BENQ A2",      0, 0x000C40BF},
+            {"BENQ OFF",     0, 0x000CC03F},
+            {"ACER A1",      0, 0x10C8E11E},
+            {"ACER A2",      0, 0x10C8E11E},
+            {"OPTOMA A1",    0, 0x32CD02FD},
+            {"OPTOMA A2",    0, 0x32CD02FD},
+            {"VIEWSONIC 1",  0, 0xF70802FD},
+            {"VIEWSONIC 2",  0, 0xF70802FD},
+            {"NEC PROJ 1",   0, 0x18E710EF},
+            {"NEC PROJ 2",   0, 0x18E710EF},
+            {"SONY PRJ 15",  3, 0x540A},
+            {"SONY PRJ 12",  2, 0xA90},
+            {"PANASONIC P",  5, 0x40040100BCBD},
+            {"HITACHI 1",    0, 0x50AF3EC1},
+            {"HITACHI 2",    0, 0x50AF3EC1},
+            {"VIVITEK 1",    0, 0x4CB340BF},
+            {"VIVITEK 2",    0, 0x4CB340BF},
+            {"INFOCUS",      0, 0x4EB122DD},
+            {"CASIO PROJ",   0, 0x06F9807F},
+            {"MITSUBISHI",   0, 0x00FF20DF},
+            {"DELL PROJ",    0, 0x12ED20DF},
+            {"LG PROJ",      0, 0x20DF10EF}
+        };
 
-        bool active = false;
+        int mode = 0; // 0 = TV, 1 = PROJECTORS
+        bool active = false, redraw = true;
         int idx = 0;
-        bool redraw = true;
 
         while (true) {
             disp.checkBatteryGuard();
+            const IrTarget* codes = (mode == 0) ? tvCodes : projCodes;
+            const int TOTAL = (mode == 0) ? 15 : 26;
+
             if (redraw) {
-                gfx->fillScreen(0x0000);
-                gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
+                gfx->fillScreen(0x0000); gfx->fillRect(0, 0, DOOM_PANEL_W, 16, hdrBg);
                 gfx->drawFastHLine(0, 16, DOOM_PANEL_W, acc);
                 gfx->setTextColor(acc); gfx->setTextSize(1);
-                gfx->setCursor(6, 4); gfx->print("TV-B-GONE (38kHz)");
+                gfx->setCursor(6, 4); gfx->print("TV-B-GONE (RMT)");
                 disp.drawMiniBatteryOnGfx(true);
 
-                gfx->drawRoundRect(6, 22, DOOM_PANEL_W - 12, 62, 4, active ? 0xF800 : acc);
-                gfx->setTextColor(active ? 0xF800 : 0xFFFF);
-                gfx->setCursor(14, 30);
-                gfx->print(active ? "TRANSMITTING IR..." : "READY (GPIO 8)");
+                // Переключатель ячеек [TV] / [PROJ]
+                if (mode == 0) {
+                    gfx->fillRoundRect(6, 20, 72, 14, 3, acc);
+                    gfx->setTextColor(0x0000); gfx->setCursor(16, 23); gfx->print("< TV (30)");
+                    gfx->drawRoundRect(82, 20, 72, 14, 3, 0x4208);
+                    gfx->setTextColor(0x9CD3); gfx->setCursor(92, 23); gfx->print("PROJ (26)");
+                } else {
+                    gfx->drawRoundRect(6, 20, 72, 14, 3, 0x4208);
+                    gfx->setTextColor(0x9CD3); gfx->setCursor(18, 23); gfx->print("TV (30)");
+                    gfx->fillRoundRect(82, 20, 72, 14, 3, acc);
+                    gfx->setTextColor(0x0000); gfx->setCursor(89, 23); gfx->print("PROJ (26)>");
+                }
 
-                gfx->setTextColor(acc);
-                gfx->setCursor(14, 46);
+                gfx->drawRoundRect(6, 38, DOOM_PANEL_W - 12, 54, 4, active ? 0xF800 : acc);
+                gfx->setTextColor(active ? 0xF800 : 0xFFFF); gfx->setCursor(14, 45);
+                gfx->print(active ? "TRANSMITTING IR..." : (mode == 0 ? "MODE: TV BLAST" : "MODE: PROJECTORS"));
+
+                gfx->setTextColor(acc); gfx->setCursor(14, 60);
                 if (active) gfx->printf("[%d/%d] %s", idx + 1, TOTAL, codes[idx].brand);
-                else gfx->print("PRESS A TO BLAST ALL");
+                else gfx->print("L/R:MODE   A:BLAST");
 
-                gfx->drawRect(14, 62, DOOM_PANEL_W - 28, 10, 0x4208);
-                int fillW = active ? ((DOOM_PANEL_W - 30) * (idx + 1)) / TOTAL : 0;
-                if (fillW > 0) gfx->fillRect(15, 63, fillW, 8, 0xF800);
+                gfx->drawRect(14, 75, DOOM_PANEL_W - 28, 10, 0x4208);
+                int fw = active ? ((DOOM_PANEL_W - 30) * (idx + 1)) / TOTAL : 0;
+                if (fw > 0) gfx->fillRect(15, 76, fw, 8, 0xF800);
 
-                gfx->setTextColor(0x9CD3);
-                gfx->setCursor(6, 116);
+                gfx->setTextColor(0x9CD3); gfx->setCursor(6, 116);
                 gfx->print(active ? "B:STOP" : "A:START         B:BACK");
                 redraw = false;
             }
 
+            if (!active && (digitalRead(DOOM_PIN_BTN_LEFT) == LOW || digitalRead(DOOM_PIN_BTN_RIGHT) == LOW)) {
+                mode = 1 - mode;
+                idx = 0;
+                toneBeep(750, 25);
+                redraw = true;
+                delay(160);
+            }
+
             if (digitalRead(DOOM_PIN_BTN_B) == LOW) {
-                ledcWrite(DOOM_PIN_IR, 0);
                 toneBeep(400, 30);
                 while (digitalRead(DOOM_PIN_BTN_B) == LOW) delay(10);
                 if (active) { active = false; idx = 0; redraw = true; delay(100); }
@@ -233,24 +257,25 @@ public:
 
             if (!active && (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW)) {
                 while (digitalRead(DOOM_PIN_BTN_A) == LOW || digitalRead(DOOM_PIN_BTN_START) == LOW) delay(10);
-                active = true;
-                idx = 0;
-                redraw = true;
+                active = true; idx = 0; redraw = true;
             }
 
             if (active) {
-                if (codes[idx].proto == 1) sendNecIr(codes[idx].code, true);
-                else if (codes[idx].proto == 2) sendSonyIr((uint16_t)codes[idx].code, 12);
-                else sendNecIr(codes[idx].code, false);
+                uint8_t pr = codes[idx].proto;
+                uint64_t cd = codes[idx].code;
+                if (pr == 1) irsend.sendSAMSUNG(cd, 32, 2);
+                else if (pr == 2) irsend.sendSony(cd, 12, 3);
+                else if (pr == 3) irsend.sendSony(cd, 15, 3);
+                else if (pr == 4) irsend.sendSony(cd, 20, 3);
+                else if (pr == 5) irsend.sendPanasonic64(cd, 48, 2);
+                else if (pr == 6) irsend.sendRC5(cd, 12, 2);
+                else if (pr == 7) irsend.sendSharpRaw(cd, 15, 2);
+                else irsend.sendNEC(cd, 32, 2);
 
                 toneBeep(1200, 15);
-                delay(180);
+                delay(mode == 1 ? 260 : 160);
                 idx++;
-                if (idx >= TOTAL) {
-                    active = false;
-                    idx = 0;
-                    toneBeep(600, 60);
-                }
+                if (idx >= TOTAL) { active = false; idx = 0; toneBeep(600, 60); }
                 redraw = true;
             }
             delay(15);
@@ -823,7 +848,7 @@ public:
         const char* sleepNames[6] = {"OFF", "10s", "15s", "20s", "25s", "30s"};
         int sel = 0;
         int topIdx = 0;
-        const int SET_COUNT = 13;
+        const int SET_COUNT = 14;
         const int VISIBLE = 5;
         bool redraw = true;
         bool resetDone = false;
@@ -841,7 +866,7 @@ public:
                 gfx->setCursor(6, 4); gfx->print("SYSTEM / SETTINGS");
                 disp.drawMiniBatteryOnGfx(true);
 
-                char rows[13][26];
+                char rows[14][26];
                 snprintf(rows[0], 26, "PERF     : %s", perfNames[perfModeRef() % 3]);
                 snprintf(rows[1], 26, "SLEEP    : %s", sleepNames[sleepModeRef() % 6]);
                 static const char* blNames[5] = {"20% (NIGHT)", "40% (LOW)", "60% (MED)", "80% (HIGH)", "100% (MAX)"};
@@ -854,8 +879,9 @@ public:
                 snprintf(rows[8], 26, "INVERT   : %s", inv ? "ON" : "OFF");
                 snprintf(rows[9], 26, "UI SOUND : %s", soundStateRef() ? "ON" : "OFF");
                 snprintf(rows[10], 26, "%s", resetDone ? "RECORDS  : CLEARED!" : "RESET HIGH SCORES");
-                snprintf(rows[11], 26, "ABOUT CONSOLE");
-                snprintf(rows[12], 26, "BACK");
+                snprintf(rows[11], 26, "TROPHIES (%d/%d)", Achievements::unlockedCount(), TR_COUNT);
+                snprintf(rows[12], 26, "ABOUT CONSOLE");
+                snprintf(rows[13], 26, "BACK");
 
                 if (sel < topIdx) topIdx = sel;
                 if (sel >= topIdx + VISIBLE) topIdx = sel - VISIBLE + 1;
@@ -947,8 +973,8 @@ public:
                 else if (sel == 8) { inv = !inv; disp.setInvertMode(inv); toneBeep(880, 40); redraw = true; }
                 else if (sel == 9) { toggleSoundEnabled(); toneBeep(880, 40); redraw = true; }
                 else if (sel == 10) { Preferences gp; gp.begin("arcade", false); gp.clear(); gp.end(); resetDone = true; toneBeep(440, 80); redraw = true; }
-                else if (sel == 11) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
-                else if (sel == 10) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
+                else if (sel == 11) { toneBeep(880, 35); Achievements::showTrophiesScreen(disp, getThemeAccent(), getThemeHeaderBg()); redraw = true; delay(120); }
+                else if (sel == 12) { toneBeep(880, 35); showAboutScreen(disp); redraw = true; delay(120); }
                 else { toneBeep(400, 30); return; }
             }
             delay(15);
@@ -1018,6 +1044,7 @@ public:
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
                     setCpuFrequencyMhz(perfModeRef() == 0 ? 240 : 80);
                     disp.runFpsBenchmark(true);
+                    { Preferences sp; sp.begin("sys_cfg", true); if (sp.getUChar("spi_id", 1) == 0) Achievements::unlock(TR_OVERCLOCKER, &disp); sp.end(); }
                     setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
                     redraw = true;
@@ -1030,6 +1057,7 @@ public:
                     if (DOOM_PIN_AUDIO >= 0) { ledcWrite(DOOM_PIN_AUDIO, 0); ledcDetach(DOOM_PIN_AUDIO); }
                     setCpuFrequencyMhz(perfModeRef() == 0 ? 240 : 80);
                     disp.runFurmarkTest();
+                    Achievements::updateTemp();
                     setCpuFrequencyMhz(240);
                     if (DOOM_PIN_AUDIO >= 0) { ledcAttach(DOOM_PIN_AUDIO, 1000, 8); ledcWrite(DOOM_PIN_AUDIO, 0); }
                     redraw = true;
@@ -1155,7 +1183,8 @@ private:
 
         uint32_t lastMoveMs = 0;
         while (true) {
-            if (checkExit(disp)) { if (best > loadBest("racer")) saveBest("racer", best); while (checkExit(disp)) delay(10); return; }
+            if (checkExit(disp)) { if (best > loadBest("racer")) saveBest("racer", best);
+                    if (best >= 50) Achievements::unlock(TR_RACER, &disp); while (checkExit(disp)) delay(10); return; }
             uint32_t now = millis();
             if (now - lastMoveMs > 120) {
                 if (digitalRead(DOOM_PIN_BTN_LEFT) == LOW && playerLane > 0) { playerLane--; lastMoveMs = now; }
@@ -1226,6 +1255,7 @@ private:
 
             if (crashed) {
                 if (best > loadBest("racer")) saveBest("racer", best);
+                    if (best >= 50) Achievements::unlock(TR_RACER, &disp);
                 toneBeep(120, 350);
                 gfx->fillRect(24, 46, 92, 34, 0x8800);
                 gfx->drawRect(24, 46, 92, 34, 0xFFFF);
@@ -1319,7 +1349,8 @@ private:
                         }
                     }
                     curType = random(0, 7); curRot = 0; curX = 3; curY = 0;
-                    if (collides(curX, curY, curRot)) { if (score > best) { best = score; saveBest("tetris", best); } toneBeep(150, 300); memset(grid, 0, sizeof(grid)); score = 0; lastScore = -1; }
+                    if (collides(curX, curY, curRot)) { if (score > best) { best = score; saveBest("tetris", best); }
+                    if (best >= 2000) Achievements::unlock(TR_TETRIS, &disp); toneBeep(150, 300); memset(grid, 0, sizeof(grid)); score = 0; lastScore = -1; }
                 }
             }
 
@@ -1672,6 +1703,7 @@ private:
                             int finalSec = (int)((millis() - startMs) / 1000);
                             if (finalSec < 1) finalSec = 1;
                             if (bestSec == 0 || finalSec < bestSec) { bestSec = finalSec; saveBest("mines", bestSec); }
+                            if (finalSec <= 45) Achievements::unlock(TR_SAPPER, &disp);
                             toneBeep(1040, 120);
                         }
                     }
